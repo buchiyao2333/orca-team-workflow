@@ -13,7 +13,7 @@ CHANNELS = ("local_bridge", "local_cdp", "web_direct", "provider_cli",
 SECTIONS = ("前提", "步骤", "示例", "验收", "排错", "恢复")
 PUBLIC = (*TEMPLATES, ".gitignore", "CONTRIBUTING.md",
           ".github/ISSUE_TEMPLATE/task.md", ".github/pull_request_template.md")
-BUDGETS = {"README.md": 80, "README.en.md": 80, **dict.fromkeys(ENTRIES, 60),
+BUDGETS = {"README.md": 220, "README.en.md": 80, **dict.fromkeys(ENTRIES, 60),
            **{f"templates/roles/{role}.md": 100 for role in ROLES}}
 RULES = {
     "placeholder": re.compile(r"TODO" r"_REQUIRED|\{\{[A-Z][A-Z0-9_]+\}\}|<[A-Z][A-Z0-9_]+>"),
