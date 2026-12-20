@@ -1,0 +1,120 @@
+{
+  "metadata": {
+    "repository": "example-team/offline-counter-demo"
+  },
+  "compute": {
+    "success": {
+      "status": "succeeded",
+      "receipt": "same",
+      "accepted": true,
+      "terminal": true,
+      "cleanup": {
+        "exclusive": true,
+        "registered": true,
+        "ownership_matches": true,
+        "no_open_requests": true,
+        "authorized": true,
+        "retention_rule": "none"
+      }
+    },
+    "quota": {
+      "status": "quota_exhausted",
+      "receipt": "same",
+      "accepted": false,
+      "terminal": true
+    },
+    "permission": {
+      "status": "permission_denied",
+      "receipt": "same",
+      "accepted": false
+    },
+    "unknown": {
+      "status": "timeout",
+      "receipt": "same"
+    },
+    "missing": {
+      "status": "succeeded",
+      "receipt": "missing"
+    },
+    "stale": {
+      "status": "succeeded",
+      "receipt": "stale"
+    },
+    "disconnected": {
+      "status": "connection_lost",
+      "receipt": "same"
+    },
+    "contradiction": {
+      "status": "succeeded",
+      "receipt": "same",
+      "accepted": false,
+      "terminal": true
+    },
+    "quota-unconfirmed": {
+      "status": "quota_exhausted",
+      "receipt": "same",
+      "terminal": true
+    }
+  },
+  "github": {
+    "full-cycle": {},
+    "ci-fixed": {
+      "ci_fixed": true
+    },
+    "ci-still-failing": {
+      "ci_fixed": false
+    },
+    "no-merge": {
+      "merge": false
+    },
+    "no-release": {
+      "release": false
+    },
+    "old-sha": {
+      "evidence": "demo-r2"
+    },
+    "single-drift": {
+      "evidence": {
+        "reviewer": {
+          "version": "demo-r2"
+        }
+      }
+    },
+    "old-approval": {
+      "approval_version": {
+        "merge": "demo-r2"
+      }
+    },
+    "open-review": {
+      "review_open": true
+    },
+    "shared-session": {
+      "independent": false
+    },
+    "revert-conflict": {
+      "revert_conflict": true
+    }
+  },
+  "approvals": {
+    "recycle-not-due": {
+      "days": 2
+    },
+    "recycle-due-no-confirm": {
+      "days": 3
+    },
+    "recycle-confirmed": {
+      "days": 3,
+      "confirmed": true
+    },
+    "recycle-changed": {
+      "days": 3,
+      "confirmed": true,
+      "changed": true
+    },
+    "recycle-protected": {
+      "days": 3,
+      "confirmed": true,
+      "protected": true
+    }
+  }
+}

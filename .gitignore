@@ -1,0 +1,12 @@
+.orca-workflow/
+__pycache__/
+*.py[cod]
+models.local.json
+.env
+.env.*
+*.log
+*.bak
+*.orig
+*.tmp
+*.zip
+.venv/

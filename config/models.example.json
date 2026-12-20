@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "roles": {
+    "pm": {
+      "channel_id": "local_bridge",
+      "model": "gemini-pro",
+      "effort": "low"
+    },
+    "architect": {
+      "channel_id": "local_cdp",
+      "model": "gpt-5",
+      "effort": "medium"
+    },
+    "developer": {
+      "channel_id": "web_direct",
+      "model": "claude-sonnet-4",
+      "effort": "medium"
+    },
+    "tester": {
+      "channel_id": "provider_cli",
+      "model": "gemini-flash",
+      "effort": "medium"
+    },
+    "reviewer": {
+      "channel_id": "ide_adapter",
+      "model": "gpt-5-mini",
+      "effort": "medium"
+    }
+  }
+}

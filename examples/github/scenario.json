@@ -1,0 +1,84 @@
+{
+  "repository": "example-team/offline-counter-demo",
+  "issue": 24,
+  "pr": 24,
+  "rollback_pr": 25,
+  "title": "离线计数器文案",
+  "branch": "issue-24",
+  "baseline": "demo-r0",
+  "versions": [
+    "demo-r1",
+    "demo-r2",
+    "demo-r3"
+  ],
+  "merge_commit": "demo-merge-r3",
+  "tag": "v0.1.1",
+  "approvals": {
+    "implementation": {
+      "approver": "pm-demo",
+      "scope": "implementation",
+      "version": "demo-r0",
+      "timestamp": "2026-12-20T15:00:00+08:00"
+    },
+    "merge": {
+      "approver": "owner-demo",
+      "scope": "merge",
+      "version": "demo-r3",
+      "approved_sha": "demo-merge-r3",
+      "timestamp": "2026-12-20T15:04:00+08:00"
+    },
+    "release": {
+      "approver": "release-demo",
+      "scope": "release",
+      "version": "demo-r3",
+      "timestamp": "2026-12-20T15:05:00+08:00"
+    },
+    "rollback_merge": {
+      "approver": "rollback-merge-demo",
+      "scope": "rollback_merge",
+      "version": "demo-r4",
+      "timestamp": "2026-12-20T15:08:00+08:00"
+    },
+    "corrective_release": {
+      "approver": "corrective-release-demo",
+      "scope": "corrective_release",
+      "version": "demo-r4",
+      "timestamp": "2026-12-20T15:09:00+08:00"
+    }
+  },
+  "sessions": {
+    "developer": "dev-demo",
+    "tester": "test-demo",
+    "reviewer": "review-demo"
+  },
+  "evidence": {
+    "ci": {
+      "version": "demo-r3",
+      "session_id": "ci-demo",
+      "command": "gh pr checks 24",
+      "exit_code": 0,
+      "conclusion": "passed"
+    },
+    "developer": {
+      "version": "demo-r3",
+      "session_id": "dev-demo",
+      "command": "python -m unittest discover -s tests -v",
+      "exit_code": 0,
+      "conclusion": "passed"
+    },
+    "tester": {
+      "version": "demo-r3",
+      "session_id": "test-demo",
+      "command": "python -m unittest discover -s tests -v",
+      "exit_code": 0,
+      "conclusion": "passed"
+    },
+    "reviewer": {
+      "version": "demo-r3",
+      "session_id": "review-demo",
+      "command": "gh pr diff 24",
+      "exit_code": 0,
+      "conclusion": "passed"
+    }
+  }
+}

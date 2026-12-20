@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "priority": [
+    "local_bridge",
+    "local_cdp",
+    "web_direct",
+    "provider_cli",
+    "ide_adapter",
+    "free_api",
+    "local_runtime"
+  ],
+  "channels": [
+    {
+      "id": "local_bridge",
+      "kind": "local_bridge",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "local_cdp",
+      "kind": "local_cdp",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "web_direct",
+      "kind": "web_direct",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "provider_cli",
+      "kind": "provider_cli",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "ide_adapter",
+      "kind": "ide_adapter",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "free_api",
+      "kind": "free_api",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    },
+    {
+      "id": "local_runtime",
+      "kind": "local_runtime",
+      "enabled": true,
+      "free_only": true,
+      "adapter": "fixture"
+    }
+  ]
+}
