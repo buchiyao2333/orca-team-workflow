@@ -8,7 +8,7 @@
 
 ## 目录
 
-[它能帮你做什么](#它能帮你做什么) · [快速上手](#快速上手) · [角色分工、审批与并行拆分](#角色分工审批与并行拆分) · [GitHub 离线演练](#github-离线演练) · [免费算力池路由](#免费算力池路由) · [冲突处理与恢复](#冲突处理与恢复) · [完整手册导航](#完整手册导航)
+[它能帮你做什么](#它能帮你做什么) · [快速上手](#快速上手) · [角色分工、审批与并行拆分](#角色分工审批与并行拆分) · [GitHub 离线演练](#github-离线演练) · [免费算力池路由](#免费算力池路由) · [冲突处理与恢复](#冲突处理与恢复) · [开箱即用：提示词与三端规则模板](#开箱即用提示词与三端规则模板) · [完整手册导航](#完整手册导航)
 
 ## 它能帮你做什么
 
@@ -26,7 +26,7 @@
 
 - **Python 版本**：请先确认已安装 Python 3.10 或更高版本（运行 `python --version` 查看）。
 - **终端环境**：推荐使用 PowerShell 7+ 或 Git Bash。Windows PowerShell 5.1 未纳入验收范围，本仓库也不会修改你的系统执行策略。
-- **解压与目录**：将压缩包解压到本地任意目录后，进入顶层的 `orca-team-workflow/` 文件夹。下面的 `../试验 一` 是将要新建的练习用沙箱目录（故意包含空格和中文，用来验证路径兼容性）。
+- **获取仓库**：可通过 `git clone <仓库地址>` 克隆本仓库，或下载 ZIP 解压到本地任意目录后，进入顶层的 `orca-team-workflow/` 文件夹。下面的 `../试验 一` 是将要新建的练习用沙箱目录（故意包含空格和中文，用来验证路径兼容性）。
 
 ### 使用 PowerShell 7+ 体验
 
@@ -54,6 +54,8 @@ bash ./init.sh --target '../试验 一' --apply --format json
 - **首次应用（`--apply`）**：退出码为 `0`，输出里包含 `result=ok`，并返回一个 32 位十六进制的 `run_id`。请保留这个编号，后面想撤回改动时会用到它。所有受管文件会写入目标目录，操作记录和备份保存在目标目录的 `.orca-workflow/run-<run_id>.json`。
 - **体检命令（`doctor.py`）**：只读检查，不修改任何文件。正常会输出 `{"findings":[],"summary":{"errors":0,"exit_code":0}}`，退出码为 `0`。
 - **再次应用**：由于没有新改动，退出码为 `0`，每个文件的动作都是 `unchanged`，`run_id` 为 `null`，也不会多出多余的历史记录。
+
+仓库自带 44 项离线自动化测试，随时可在仓库根目录运行 `python -B -m unittest discover -s tests -v` 一键验证全部流程与边界。
 
 ## 角色分工、审批与并行拆分
 
@@ -168,6 +170,17 @@ python scripts/offline_demo.py compute --first local_bridge --scenario missing
 | 看到遗留锁文件提示 | 先确认原来的进程确实已经退出，再由人工处理，不要靠猜超时时间强行删锁 |
 | 想用自定义模型配置做体检 | 只有在显式传入 `--models` 时才会读取工作区内的覆盖文件，例如 `python scripts/doctor.py --root . --models models.local.json --format json`。格式要求见 [体检手册](docs/doctor.md) |
 | 常用工具退出码速查 | `doctor.py`：配置错误返回 `1`，读写失败返回 `2`。`scripts/init_workspace.py`：参数或路径错误返回 `2`，冲突返回 `3`，读写失败返回 `4` |
+
+## 开箱即用：提示词与三端规则模板
+
+如果你想直接把这套协作规则用到自己的工具里，下面这些模板已经做好脱敏，可直接复制并按需调整：
+
+| 模板文件 | 适用位置与说明 |
+| :--- | :--- |
+| [项目经理完整提示词](templates/roles/pm.md) | 含可直接复制到 Orca Bot `SOUL.md` 的完整提示词（其余 4 角色见 [架构](templates/roles/architect.md) / [开发](templates/roles/developer.md) / [测试](templates/roles/tester.md) / [审查](templates/roles/reviewer.md)） |
+| [Codex 规则模板](AGENTS.md) | 复制到 Codex 工作区或全局规则目录 |
+| [Claude 规则模板](CLAUDE.md) | 复制到 Claude 工作区或全局规则目录 |
+| [Antigravity 规则模板](.agent/rules/orca-team-workflow.md) | 复制到 Antigravity 工作区规则目录 |
 
 ## 完整手册导航
 
