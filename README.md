@@ -1,71 +1,99 @@
 # Orca Team Workflow v2.1.0
 
-面向新手的本地多角色工作流。先批准范围，再开发、独立测试和审查，最后单独批准合并与发布。
-
 [中文](README.md) · [English](README.en.md)
-Python 3.10+, CPython for the contract demo; standard library only. PowerShell 7+ or Git Bash.
+
+**环境要求**：Python 3.10+，仅使用标准库；契约演示需要 CPython。命令可在 PowerShell 7+ 或 Git Bash 中运行。
+
+这是供新手参考的本地多角色协作流程，适合想让 AI 帮忙开发、又希望保留人工审批的人。
+项目经理、架构师、开发工程师、测试工程师和审查工程师各司其职，交付改动、锁定版本、测试与审查证据，以及可核对的派工用量记录。
+仓库提供规则模板、离线演示和检查工具；接入真实模型、账号与权限仍需自行配置和核实。
 
 ## 完整工作流
 
 ~~~mermaid
 flowchart TD
-  A[PM scope and approval] --> B[Architect design] --> C[Developer freeze]
-  C --> D[Independent tester] --> F[PM evidence acceptance]
-  C --> E[Independent reviewer] --> F
-  F -->|Fail| C
-  F -->|Pass| G[Separate merge approval] --> H[Separate release approval]
+  A[项目经理确认需求与审批范围] --> B[架构师设计方案]
+  B --> C[开发工程师实现并自测锁定版本]
+  C --> D[测试工程师独立测试]
+  C --> E[审查工程师独立审查]
+  D --> F[项目经理核对同版本证据]
+  E --> F
+  F -->|未通过则修复重验| C
+  F -->|通过| G[单独审批合并]
+  G --> H[单独审批发布]
 ~~~
 
-项目经理澄清目标、写入范围、交付物、验收标准；架构师核对接口与风险。
-开发者自测后冻结版本，独立测试与独立审查分别在新会话核验同一版本与证据。
-失败返回开发并重新冻结；缺证据或版本不一致停报；合并与发布各需批准。
-轻量模型并行拆分：无依赖时同时启动多个轻量或免费模型会话，不固定并发数。
-有依赖和共享写入时串行；同文件冲突交项目经理裁决，不静默覆盖。
-换子任务、阶段或角色开新会话；同子任务快修最多复用两轮，跨任务用落盘摘要交接。
+以下用**虚构的重复记账问题**串起五个角色，不读取真实账本：
 
-~~~mermaid
-flowchart TD
-  A[Approved free route] --> B[Submit once]
-  B -->|Success| C[Authorized cleanup only]
-  B -->|Quota exhausted and not accepted| D[Next approved free route] --> B
-  B -->|Unknown or denied| E[Pause and retain connection]
-~~~
+1. **项目经理**确认“重复导入同一条虚构交易会多记一次”，写清允许修改的路径、写入范围、交付物和验收标准，再请用户批准范围。
+2. **架构师**设计重复识别规则，明确两笔金额相同但实际不同的交易不能误删，并说明接口与风险。
+3. **开发工程师**实现修复，自测重复导入与正常导入，锁定提交号或文件摘要，交出改动与自测证据。
+4. **测试工程师**在独立新会话验证重复导入只记一次、合法交易仍保留；**审查工程师**同时在另一独立新会话检查实现、边界和证据。
+5. **项目经理**核对三方证据是否对应同一版本。若误删合法交易，退回开发修复、重新锁版并重验；缺证据或版本不一致时停报。通过后，合并与发布仍分别请求批准。
 
-Seven generic fixture routes: local_bridge, local_cdp, web_direct, provider_cli,
-ide_adapter, free_api, local_runtime. No accounts are bound; no silent paid fallback.
-Preview initialization, apply to a fresh directory, then run doctor; restore by transaction ID.
-Conflicts retain files and locks require operator inspection. The original tutorials are preserved below.
+上图是代码改动的完整流程。符合条件的少量纯文档改动可采用“开发自测＋独立审查”，条件见[编排与分级验收](docs/orca.md)。
+轻量模型并行拆分：无依赖、无共享写入时，同时启动多个轻量或免费模型会话，不固定并发数；有依赖或共享写入时串行，同文件冲突交项目经理裁决，不静默覆盖。
+换子任务、阶段或角色要开新会话；同子任务快修最多复用两轮，跨任务靠落盘摘要交接。
 
-## 两个离线演示
+## v2.1.0 新功能
+
+### 派工明细与汇总
+
+以虚构记账修复为例：给开发、测试各派一次任务，每次按派工编号记录一条明细；同一编号重复记录不会多算一条。
+记录可包含任务、状态、开始与完成时间、实际模型、已知输入和输出 Token；普通后续工作与明确重试分别记录，不把后续工作自动当成重试。
+汇总会统计派工数、明确重试数、后续工作数，并按模型列出已知 Token 总和及覆盖率。
+
+**并行跨度和累计工时分开看**：假设开发从 10:00 到 10:10、测试从 10:05 到 10:15，首尾跨度是 15 分钟，两次派工累计工时是 20 分钟。
+这是时间齐全时的说明例子；若有明细缺少起止时间，首尾跨度为未知，累计值只包含时间完整的记录，并附时间覆盖率。
+**未知 Token 不记为零**：例如只知道开发用了 10 个输入 Token，测试未提供，就只能报告已知部分及覆盖率；完全未知的一组显示 `null`，不能据此声称没有消耗。
+
+### 两条可直接运行的离线演示
+
+在仓库根目录复制运行：
 
 ~~~sh
 python -B tools/dispatch_usage/demo.py
 python -B extras/offline_contract_test.py
 ~~~
 
-1. Usage: `summary=PASS`, `external_calls=0`, two fictional dispatches, one follow-up.
-   Temporary data is deleted; missing Token values stay `null` (unknown), never estimated as zero.
-2. Contract: final `summary=PASS`, `scenarios=91`. Pure memory simulation only;
-   no real entrypoint enforcement or model understanding is verified. Non-production only.
-   `array.array` in-place mutations evade the diagnostic snapshot; see the usage manual.
+第一条使用合成数据演示两次派工、一次后续工作和重复写入，输出 `summary=PASS`、`external_calls=0`；临时数据在退出时删除。
+日常用量工具默认 `record` 手工录入、`summary` 本地汇总，不调用 Orca。
+只有显式使用 `record --fetch` 才查询本机 Orca，并精确核对任务与预期派工编号；仅提取白名单元数据，不保存原始回执。模型与 Token 还需从已核实信息补全，不能根据启动配置猜测。
+正常记账只接受本仓库 `projects/` 下直接存在的真实项目目录，使用绝对路径；拒绝嵌套路径、重定向和遗留锁。账本、锁和原子临时文件已被 Git 忽略。
 
-Usage defaults to manual/offline; only explicit `--fetch` queries local Orca with exact task/dispatch checks.
-Projects must be direct real directories under repository-relative `projects/`; ledgers and locks are ignored.
-Keep existing gate switches `PATH_ONLY` and `production_enabled=false`.
+### 91 个纯内存离线拦截模拟场景
+
+第二条运行 91 个场景，最终输出 `summary=PASS`、`scenarios=91`。
+例如模拟缺少审批、规则过期、版本不符、缺少测试证据或复用同一会话时拒绝操作；模拟网关状态未知时保留连接占用；也包含正常通过和故意不设保护的对照场景。
+它只验证进程内的业务状态机，**没有对真实 Orca 入口、网关或模型的强制力**，不验证模型是否理解规则，也不验证生产持久化，不能作为生产授权保障。
+诊断快照无法发现 `array.array` 的原地追加、赋值或删除，其他原生缓冲区也可能有类似限制。
+两项均为非生产原型，保留原门控的 `PATH_ONLY` 与 `production_enabled=false`。
+详细参数、验收与恢复见[派工用量与契约演练手册](docs/dispatch-usage.md)。
+
+## 免费通道与初始化边界
+
+~~~mermaid
+flowchart TD
+  A[选择已批准的免费通道] --> B[提交一次请求]
+  B -->|成功| C[仅在获得授权后清理]
+  B -->|额度耗尽且确认未受理| D[选择下一个已批准免费通道]
+  D --> B
+  B -->|状态未知或权限被拒| E[暂停并保留连接]
+~~~
+
+七条通道只是通用演示夹具：本地桥接、本地调试连接、网页直连、供应商命令行、编辑器适配、免费接口、本地运行时。
+它们不绑定账号，不会静默回退到付费通道；实际路由、能力和费用需要另行核实。
+初始化先预览，再应用到全新目录并运行体检；恢复按事务编号进行。冲突时保留文件，锁需要操作者检查，不能强行清理。
+原有教程保留在下方链接中。
 
 ## 公开手册与恢复
 
-[Quick start](docs/quickstart.md)
-[Rules](docs/rules.md)
-[Orca](docs/orca.md)
-[Approvals](docs/approvals.md)
-[Compute](docs/compute.md)
-[GitHub](docs/github.md)
-[Doctor](docs/doctor.md)
-[Gate](docs/orca-gate.md)
-[中文教程](docs/tutorial-zh.md)
-[English tutorial](docs/tutorial-en.md)
-[Usage](docs/dispatch-usage.md)
+[快速开始](docs/quickstart.md) · [共同规则](docs/rules.md) · [编排与验收](docs/orca.md) · [审批边界](docs/approvals.md)
 
-[Contributing](CONTRIBUTING.md) · [v2.1.0](docs/releases/v2.1.0.md)
+[算力池](docs/compute.md) · [开源协作](docs/github.md) · [环境体检](docs/doctor.md) · [门控说明](docs/orca-gate.md)
+
+[中文教程](docs/tutorial-zh.md) · [英文教程](docs/tutorial-en.md) · [派工用量](docs/dispatch-usage.md)
+
+[贡献指南](CONTRIBUTING.md) · [v2.1.0 发布说明](docs/releases/v2.1.0.md)
+
 MIT © 2026 Orca Team Workflow contributors.
