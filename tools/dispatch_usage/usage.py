@@ -218,6 +218,8 @@ def main():
                         if data[key] is not None and data[key] != runtime[key]:
                             raise ValueError('runtime mismatch')
                         data[key] = runtime[key]
+            # Compare canonical UTC instants, just as record/ledger do.
+            data = clean(data)
             if args.fetch:
                 result = subprocess.run(['orca', 'orchestration', 'dispatch-show', '--task', task, '--json'],
                                         capture_output=True, text=True, encoding='utf-8', timeout=30)

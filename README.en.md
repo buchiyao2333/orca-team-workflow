@@ -45,7 +45,7 @@ python -B extras/offline_contract_test.py
 ~~~
 
 1. Usage: `summary=PASS`, `external_calls=0`, two fictional dispatches, one follow-up.
-   Temporary data is deleted; missing Token/Tonken values stay `null` (unknown), never estimated as zero.
+   Temporary data is deleted; missing Token values stay `null` (unknown), never estimated as zero.
 2. Contract: final `summary=PASS`, `scenarios=91`. Pure memory simulation only;
    no real entrypoint enforcement or model understanding is verified. Non-production only.
    `array.array` in-place mutations evade the diagnostic snapshot; see the usage manual.

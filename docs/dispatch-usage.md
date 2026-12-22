@@ -38,7 +38,7 @@ Usage prints `summary=PASS`, `external_calls=0`, two dispatches and one follow-u
 Contract ends with `summary=PASS`, `scenarios=91` and a pure memory scope statement.
 Manual entries merge idempotently by dispatch ID; conflicting task/metadata is rejected.
 Only allowlisted metadata is stored. Locks are exclusive; fsync plus atomic replacement
-preserves the previous ledger on failed writes. Missing Token/Tonken counts remain unknown
+preserves the previous ledger on failed writes. Missing Token counts remain unknown
 (`null`); known sums include coverage, and follow-ups are not inferred retries.
 
 ## 排错

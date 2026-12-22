@@ -162,6 +162,54 @@ class UsageTests(unittest.TestCase):
         self.assertIsNone(group['output_tokens_known_sum'])
         self.assertEqual(group['input_tokens_coverage'], '0/1')
 
+    def time_cli(self, dispatch, field, value, fetch=False):
+        args = ['usage.py', 'record', '--project', str(self.p), '--task',
+                'task_a', '--dispatch', dispatch, '--' + field.replace('_', '-'), value]
+        if fetch:
+            args.append('--fetch')
+        with patch.object(sys, 'argv', args), contextlib.redirect_stdout(io.StringIO()):
+            usage.main()
+
+    def test_fetch_equivalent_times_and_repeat_completion(self):
+        canonical = '2026-12-22T07:00:00+00:00'
+        variants = ('2026-12-22T07:00:00Z', '2026-12-22 07:00:00',
+                    '2026-12-22T09:00:00+02:00', '2026-12-22T02:00:00-05:00')
+        for field, receipt_field in [('started_at', 'dispatched_at'),
+                                     ('completed_at', 'completed_at')]:
+            for index, value in enumerate(variants):
+                dispatch = field + str(index)
+                payload = {'result': {'dispatch': dict(
+                    id=dispatch, task_id='task_a', **{receipt_field: canonical})}}
+                response = subprocess.CompletedProcess([], 0, json.dumps(payload), '')
+                self.assertEqual(usage.timestamp(value), canonical)
+                # Initially incomplete, then fetched completion and repeated equivalents.
+                usage.record(self.p, self.row(dispatch))
+                with patch.object(usage.subprocess, 'run', return_value=response):
+                    self.time_cli(dispatch, field, value, fetch=True)
+                    self.time_cli(dispatch, field, canonical, fetch=True)
+                self.time_cli(dispatch, field, value)
+                row = next(r for r in self.rows() if r['dispatch_id'] == dispatch)
+                self.assertEqual(row[field], canonical)
+
+    def test_time_conflicts_and_invalid_inputs_preserve_ledger(self):
+        canonical = '2026-12-22T07:00:00+00:00'
+        for field, receipt_field in [('started_at', 'dispatched_at'),
+                                     ('completed_at', 'completed_at')]:
+            dispatch = field
+            usage.record(self.p, self.row(dispatch, **{field: canonical}))
+            before = (self.p / 'dispatch_usage.json').read_bytes()
+            payload = {'result': {'dispatch': dict(
+                id=dispatch, task_id='task_a', **{receipt_field: canonical})}}
+            response = subprocess.CompletedProcess([], 0, json.dumps(payload), '')
+            for fetch in (False, True):
+                for value in ('2026-12-22T07:00:01Z', 'invalid-date'):
+                    with self.subTest(field=field, fetch=fetch, value=value), patch.object(
+                            usage.subprocess, 'run', return_value=response), contextlib.redirect_stderr(
+                            io.StringIO()), self.assertRaises(SystemExit) as error:
+                        self.time_cli(dispatch, field, value, fetch)
+                    self.assertEqual(error.exception.code, 1)
+                    self.assertEqual(before, (self.p / 'dispatch_usage.json').read_bytes())
+
     def test_cli_runtime_fetch_and_private_error(self):
         payload = {'result': {'dispatch': {'id': 'ctx_a', 'task_id': 'task_a', 'status': 'failed', 'secret': str('NEVER_ECHO')}}}
         response = subprocess.CompletedProcess([], 0, json.dumps(payload), '')
