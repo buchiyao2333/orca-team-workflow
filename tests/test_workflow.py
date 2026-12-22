@@ -259,7 +259,7 @@ class Doctor(unittest.TestCase):
             private_key = "-----BEGIN " + "PRIVATE KEY-----"
             credential_url = "https://" + "user" + ":" + "pass" + "@" + "example.invalid"
             tests = [
-                ("line_budget", "\n" * 100),
+                ("line_budget", "\n" * (doctor.BUDGETS["README.md"] + 1)),
                 ("dead_link", "\n[X](absent.md)\n"),
                 ("bad_anchor", "\n[X](README.en.md#absent)\n"),
                 ("placeholder", "\nTODO" + "_REQUIRED\n"),

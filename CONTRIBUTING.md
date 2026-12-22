@@ -11,3 +11,17 @@ python -B scripts/doctor.py --root . --format json
 python -B scripts/offline_demo.py github --scenario full-cycle
 ```
 
+
+Additional v2.1.0 synthetic checks (no real receipts or project ledgers):
+
+~~~sh
+python -B -m unittest discover -s tools/dispatch_usage -p test_usage.py -v
+python -B tools/dispatch_usage/demo.py
+python -B extras/offline_contract_test.py
+python -B -m unittest discover -s extras/orca_gate_v1 -p test_demo.py -v
+python -B extras/orca_gate_v1/demo.py
+git diff --check
+~~~
+
+See [usage and simulation limits](docs/dispatch-usage.md). Keep generated data, locks,
+receipts and private reports outside commits. Preserve default production-disable switches.

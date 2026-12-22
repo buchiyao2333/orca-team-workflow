@@ -12,3 +12,8 @@ models.local.json
 .venv/
 /state/
 extras/orca_gate_v1/**/__pycache__/
+
+/projects/
+**/dispatch_usage.json
+**/.dispatch_usage.lock
+**/.dispatch_usage.*

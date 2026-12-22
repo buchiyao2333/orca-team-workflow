@@ -5,9 +5,13 @@ import stat
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ("pm", "architect", "developer", "tester", "reviewer")
-MANUALS = ("quickstart", "rules", "orca", "approvals", "compute", "github", "doctor", "orca-gate")
+MANUALS = ("quickstart", "rules", "orca", "approvals", "compute", "github", "doctor", "orca-gate",
+           "tutorial-zh", "tutorial-en", "dispatch-usage")
 ENTRIES = ("AGENTS.md", "CLAUDE.md", ".agent/rules/orca-team-workflow.md")
 TEMPLATES = (
+    "tools/dispatch_usage/usage.py", "tools/dispatch_usage/test_usage.py",
+    "tools/dispatch_usage/demo.py", "extras/offline_contract_test.py",
+    "docs/releases/v2.1.0.md",
     "README.md", "README.en.md", "LICENSE", *ENTRIES,
     ".gitignore", "CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/task.md",
     ".github/pull_request_template.md",
