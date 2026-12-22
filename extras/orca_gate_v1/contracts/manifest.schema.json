@@ -445,7 +445,7 @@
         "schema": {
           "const": "orca-gate/evidence/v1"
         },
-        "evidence_id": {
+        "run_id": {
           "$ref": "#/$defs/id"
         },
         "dispatch": {
@@ -511,7 +511,7 @@
       },
       "required": [
         "schema",
-        "evidence_id",
+        "run_id",
         "dispatch",
         "native_task",
         "sid",

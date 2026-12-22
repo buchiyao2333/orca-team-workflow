@@ -13,5 +13,5 @@
     "evidence_acceptance",
     "automatic_close"
   ],
-  "contract_note": "Schemas and DDL are reference structures; only demo.py and its tests are executable examples. Public fields use work_id, subwork_id and evidence_id."
+  "contract_note": "Schemas and DDL are reference structures; only demo.py and its tests are executable examples."
 }

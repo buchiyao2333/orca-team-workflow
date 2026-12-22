@@ -68,3 +68,21 @@ STRICT 语法错误：检查 SQLite 版本。导入失败：在根目录按上�
 本例无持久库、后台服务或自动启用开关，结束进程即可丢弃内存夹具。
 撤回仓库改动时，在保留个人改动后运行 `git revert <示例提交号>`，核对差异并重新运行验收。
 初始化目标的恢复继续按 [快速开始](quickstart.md) 操作；不要手工删除不明文件。
+
+## v2.0.0-rc.1 旁路加固（默认关闭）
+
+本版新增可选的离线旁路加固模块，全部默认关闭，只做本地演练；`guarantee="PATH_ONLY"`、`production_enabled=false` 恒为默认。
+
+| 模块 | 用途（公开表述） |
+| :--- | :--- |
+| `gate/launcher.py` | `-I -B -S` 隔离启动与 DLL 信任锚校验（仅显式运行时调用，Windows） |
+| `gate/http_target.py` | 仅回环的独立持久 HTTP 目标（标准库，默认不起服务） |
+| `gate/hwm.py` | 业务库之外的单调恢复高水位锚 |
+| `gate/orca_probe.py` | 只读编排控制面探测与三方回执核验（只发只读查询） |
+| `gate/git_collector.py` | 只读 Git 跨仓发布窗口采集 |
+| `gate/gateway_drill.py` | 仅 `127.0.0.1:0` 的断线保留演练，拒绝示例保留端口 |
+
+- **示例保留端口**：断线演练的拒绝端口集合改为示例值 `18080`、`19222`、`14040`，按需替换，不是任何真实服务地址。
+- **仿真族排除**：依赖 `numpy`、`scipy`、`networkx`、`hypothesis` 的 `sim/` 仿真族不进入公开 rc.1；公开版只用 Python 标准库，离线测试 0 跳过。
+- **单机永久边界**：上表第 7 项物理掉电、磁盘缓存丢失与写乱序，第 8 项同权限进程绕过路径封装，属于个人单机永久边界；公开版不提供操作系统级隔离，也不承诺补齐。
+- **离线命令**（在临时根上执行，仓库根不落 `state/`）：`python -B extras/orca_gate_v1/day1.py --root <临时根> preflight`、`python -B extras/orca_gate_v1/day1.py --root <临时根> self-check`、`python -B extras/orca_gate_v1/day1.py --root <临时根> shadow`。

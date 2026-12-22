@@ -33,11 +33,11 @@ class Store:
                         revalidate(conn)
                     value = json.loads(previous['result_json'])
                 else:
-                    ctx_handle = ACTIVE_REQUEST.set(req.request_id)
+                    token = ACTIVE_REQUEST.set(req.request_id)
                     try:
                         value = step(conn)
                     finally:
-                        ACTIVE_REQUEST.reset(ctx_handle)
+                        ACTIVE_REQUEST.reset(token)
                     conn.execute('INSERT INTO requests VALUES(?,?,?)',
                                  (req.request_id, req.request_sha, canonical(value)))
                 seq = conn.execute('SELECT COALESCE(MAX(seq),0) FROM ledger_events').fetchone()[0]
@@ -46,7 +46,7 @@ class Store:
             except BaseException as exc:
                 try:
                     if started and conn.in_transaction:
-                        conn.rollback()
+                        conn.execute('ROLLBACK')
                     if started and conn.in_transaction:
                         raise RuntimeError('rollback not confirmed')
                 except BaseException as rollback_error:

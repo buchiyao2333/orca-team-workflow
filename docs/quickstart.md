@@ -8,7 +8,7 @@
 
 ## 步骤
 
-解压后在顶层目录执行 `python --version`。PowerShell 7+ 先看预览：`./init.ps1 --target '../试验 一' --preview`，确认后执行 `./init.ps1 --target '../试验 一' --apply --format json`。Git Bash 用 `bash ./init.sh --target '../试验 一' --preview` 和 `bash ./init.sh --target '../试验 一' --apply --format json`。目标相对路径按调用者当前目录解析；也可直接运行 `python scripts/init_workspace.py --target '../试验 一' --preview`。预览是默认模式，不会创建目标、父目录、锁或日志。
+解压后在顶层目录执行 `python --version`。PowerShell 7+ 先看预览：`./init.ps1 --target '../试验 一' --preview`，确认后执行 `./init.ps1 --target '../试验 一' --apply --format json`。Git Bash 用 `bash ./init.sh --target '../试验 一' --preview` 和 `bash ./init.sh --target '../试验 一' --apply --format json`。目标相对路径按调用者当前目录解析；也可直接运行 `python scripts/init_workspace.py --target '../试验 一' --preview`。预览是默认模式，不会创建目标、父目录、锁或日志。想先试 v2 离线门禁，可在临时根上运行 `python -B extras/orca_gate_v1/day1.py --root <临时根> preflight`，再依次跑 `self-check` 与 `shadow`；默认 `PATH_ONLY`、生产禁用，退出码与状态见 [离线门禁](orca-gate.md)。
 
 ## 示例
 

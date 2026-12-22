@@ -10,3 +10,5 @@ models.local.json
 *.tmp
 *.zip
 .venv/
+/state/
+extras/orca_gate_v1/**/__pycache__/

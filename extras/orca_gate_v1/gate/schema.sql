@@ -34,7 +34,7 @@ CREATE TABLE work (
   k TEXT PRIMARY KEY NOT NULL,
   project_id TEXT NOT NULL REFERENCES project,
   item_id TEXT NOT NULL, root_id TEXT NOT NULL,
-  work_id TEXT NOT NULL, subwork_id TEXT NOT NULL,
+  task_id TEXT NOT NULL, subtask_id TEXT NOT NULL,
   stage TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('architect','developer','tester','reviewer','pm')),
   delivery_id TEXT NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE work (
   rev INTEGER NOT NULL DEFAULT 0 CHECK(rev>=0),
   held INTEGER NOT NULL DEFAULT 0 CHECK(held IN (0,1)),
   obligations_json TEXT NOT NULL CHECK(json_valid(obligations_json)),
-  UNIQUE(project_id,root_id,work_id,subwork_id,stage,role,scope_hash,policy_hash),
+  UNIQUE(project_id,root_id,task_id,subtask_id,stage,role,scope_hash,policy_hash),
   FOREIGN KEY(project_id,delivery_id) REFERENCES scope(project_id,scope_id)
 ) STRICT;
 CREATE TABLE version_edge (
@@ -184,7 +184,7 @@ CREATE TABLE scope_member (
   PRIMARY KEY(scope_id,member_kind,member_id)
 ) STRICT;
 CREATE TABLE evidence (
-  evidence_id TEXT PRIMARY KEY NOT NULL,
+  run_id TEXT PRIMARY KEY NOT NULL,
   dispatch TEXT NOT NULL REFERENCES attempt,
   content_sha TEXT NOT NULL REFERENCES fingerprints,
   env_sha TEXT NOT NULL REFERENCES fingerprints,
@@ -278,7 +278,7 @@ WHEN NEW.action_id<>OLD.action_id OR NEW.budget_id<>OLD.budget_id OR NEW.cap<>OL
 BEGIN SELECT RAISE(ABORT,'invalid settlement'); END;
 CREATE TRIGGER work_monotone BEFORE UPDATE ON work
 WHEN NEW.k<>OLD.k OR NEW.project_id<>OLD.project_id OR NEW.item_id<>OLD.item_id
-  OR NEW.root_id<>OLD.root_id OR NEW.work_id<>OLD.work_id OR NEW.subwork_id<>OLD.subwork_id
+  OR NEW.root_id<>OLD.root_id OR NEW.task_id<>OLD.task_id OR NEW.subtask_id<>OLD.subtask_id
   OR NEW.stage<>OLD.stage OR NEW.role<>OLD.role OR NEW.delivery_id<>OLD.delivery_id
   OR NEW.scope_hash<>OLD.scope_hash OR NEW.policy_hash<>OLD.policy_hash
   OR NEW.repairs<OLD.repairs OR NEW.failures<OLD.failures OR NEW.rev<>OLD.rev+1

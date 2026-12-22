@@ -1,0 +1,170 @@
+{
+  "schema": "orca-gate/bundle/v1",
+  "batch": "v2.0.0-rc.1",
+  "source_bundle_sha256": "a577fae1852220a5335d2a9322813588192ef75026613e403c519be75e5a0480",
+  "source_count": 30,
+  "source_whitelist_count": 30,
+  "generated": [
+    "DAY1.md",
+    "day1.py"
+  ],
+  "excluded": [
+    "bundle.json",
+    "demo.py",
+    "test_demo.py",
+    "contracts/policy.example.json"
+  ],
+  "file_count": 30,
+  "files": [
+    {
+      "path": "DAY1.md",
+      "bytes": 8528,
+      "sha256": "24bd88dc48b0d74991d75e73ac9a047868acf19097a73d0cd8c6267f2c7b5f54"
+    },
+    {
+      "path": "contracts/cli.schema.json",
+      "bytes": 10161,
+      "sha256": "356fe7e03e698ae6223c767480341d064963dbf0d0187720580cf7741b910ae7"
+    },
+    {
+      "path": "contracts/env.lock.json",
+      "bytes": 803,
+      "sha256": "3f35223e9a2c0d35ca50b459a58bbdf33584ab966d19e7abda48d51405d5d986"
+    },
+    {
+      "path": "contracts/evidence.schema.json",
+      "bytes": 8431,
+      "sha256": "2ede1411c6d26d815c854a18da8e970f26388939565d35db08e0f877304da2d6"
+    },
+    {
+      "path": "contracts/interfaces.md",
+      "bytes": 7882,
+      "sha256": "74582818813989012df56d1c2679508e061f55004a0c6237019a00efa0303fe5"
+    },
+    {
+      "path": "contracts/manifest.schema.json",
+      "bytes": 10882,
+      "sha256": "51e68c0c857491faac20e611fe8b089e94f511e65343c1d34edcdb16e274bc4a"
+    },
+    {
+      "path": "contracts/policy.json",
+      "bytes": 895,
+      "sha256": "9bd2339ffc76fdca8e03816202270fbbc1bbf12b2b6dd322ff56b8adc81741c1"
+    },
+    {
+      "path": "day1.py",
+      "bytes": 35345,
+      "sha256": "62ed9e2aff37ff7bc52d527a054fc712185906905be3cabe192ba273dd27ee81"
+    },
+    {
+      "path": "gate/__init__.py",
+      "bytes": 77,
+      "sha256": "87a9c8e2e85e27b86c2ff01dc9bafc41f27babf49da9bd2f6c97ad359a7e550a"
+    },
+    {
+      "path": "gate/adapter.py",
+      "bytes": 852,
+      "sha256": "5610b1680ea2f8b118720ce325b6b7666367de63e19fc7efd132bd03465a0a4b"
+    },
+    {
+      "path": "gate/authorization.py",
+      "bytes": 1307,
+      "sha256": "ad1ecfacd701df3c6f67f0bbc895a98d0e3d7a4e1403a74e0c70c65a5b6e0d1f"
+    },
+    {
+      "path": "gate/bootstrap.py",
+      "bytes": 7933,
+      "sha256": "f205633e8a8a1d9079b7a8521316830c3e9e8bc6947194ee872496e03adc95b1"
+    },
+    {
+      "path": "gate/cli.py",
+      "bytes": 10055,
+      "sha256": "7501ae88801eee431480af7500f327673d0e04c9afe957e698efab504622b8a7"
+    },
+    {
+      "path": "gate/evidence.py",
+      "bytes": 23222,
+      "sha256": "9a78659c8dccee189302338b4b262d60fe7432490f6e21d29169d171d7174d16"
+    },
+    {
+      "path": "gate/fixture_target.py",
+      "bytes": 4901,
+      "sha256": "366fc7d0a5c0cba3f366e7355e360d1d4854dc31c89d938c532b3f21cfbcb928"
+    },
+    {
+      "path": "gate/gateway_drill.py",
+      "bytes": 15360,
+      "sha256": "273e290429586eaeab953785462c7d5828bbf4486a3cca914bc0129bf2c164ff"
+    },
+    {
+      "path": "gate/git_collector.py",
+      "bytes": 13937,
+      "sha256": "32c88095588f7c6d5e09be45c830cd00f9d319d189a4d9edf80e30206deae94d"
+    },
+    {
+      "path": "gate/http_target.py",
+      "bytes": 6968,
+      "sha256": "324e52adb64212793cfa45ccc6b74ee9a4648487b167b314f5f75f0b2092c33d"
+    },
+    {
+      "path": "gate/hwm.py",
+      "bytes": 6101,
+      "sha256": "980dc3795be138468c11f08a11f028d2790d552a09b79feb6877b298ead3073b"
+    },
+    {
+      "path": "gate/launcher.py",
+      "bytes": 4432,
+      "sha256": "2e0409876a7bc36625424206b4885b46cba8f921364bcf6dc47e9839179ed97c"
+    },
+    {
+      "path": "gate/orca_native.py",
+      "bytes": 1036,
+      "sha256": "15d31bcb9d3e83594571072301e26119882b0cae5c0a70801d476c05ecbe6b4b"
+    },
+    {
+      "path": "gate/orca_probe.py",
+      "bytes": 16160,
+      "sha256": "38644d26c29dacdb11a4fdef481734afbd8f60ea025c7c554e42bb7048f7523d"
+    },
+    {
+      "path": "gate/reporting.py",
+      "bytes": 3910,
+      "sha256": "1402f0e5c81f48eeee4731388962f001d34cbf5238069f1a14745500398c1d82"
+    },
+    {
+      "path": "gate/schema.sql",
+      "bytes": 17235,
+      "sha256": "6f93d7c503da12e4bd913e246cc245b6fc9b6d935990c9be1f67429a74a81b4b"
+    },
+    {
+      "path": "gate/scope.py",
+      "bytes": 15064,
+      "sha256": "c67b6021b77fcb4efec70032986bd2f6aff142146bbb5a22d7f95e592120e229"
+    },
+    {
+      "path": "gate/sessions.py",
+      "bytes": 4890,
+      "sha256": "62c4006a1a941777d00a601fd4a17e0cbaa8f452a4f4664d11cbe2e0369dec15"
+    },
+    {
+      "path": "gate/store.py",
+      "bytes": 3195,
+      "sha256": "5387c1e591c387bbcf03408fce02d60b9fdc389fcb7ab96901bac26189cced6d"
+    },
+    {
+      "path": "gate/transitions.py",
+      "bytes": 17077,
+      "sha256": "9595d9cf300580c5b8572535610bda27a1bcc791b746e65b5017c12b808c1657"
+    },
+    {
+      "path": "gate/types.py",
+      "bytes": 3932,
+      "sha256": "486b989abef0a442930af5d686b06aa1ac28fc90ef9c625d6074b7264d494de5"
+    },
+    {
+      "path": "gate/validation.py",
+      "bytes": 5148,
+      "sha256": "2a54ed8626dd607cc6fb802497aa8d1b823b01d481023b27ea6049daaed6acd3"
+    }
+  ]
+}

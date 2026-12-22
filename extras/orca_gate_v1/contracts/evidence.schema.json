@@ -45,10 +45,10 @@
         "item_id": {
           "$ref": "#/$defs/id"
         },
-        "work_id": {
+        "task_id": {
           "$ref": "#/$defs/id"
         },
-        "subwork_id": {
+        "subtask_id": {
           "$ref": "#/$defs/id"
         },
         "stage": {
@@ -67,8 +67,8 @@
       "required": [
         "project_id",
         "item_id",
-        "work_id",
-        "subwork_id",
+        "task_id",
+        "subtask_id",
         "stage",
         "role",
         "scope_hash",
@@ -119,7 +119,7 @@
     "test_summary": {
       "type": "object",
       "properties": {
-        "evidence_id": {
+        "run_id": {
           "$ref": "#/$defs/id"
         },
         "manifest_sha": {
@@ -158,7 +158,7 @@
         }
       },
       "required": [
-        "evidence_id",
+        "run_id",
         "manifest_sha",
         "raw_exit",
         "expected_count",
