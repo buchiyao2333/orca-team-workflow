@@ -53,8 +53,8 @@
     },
     {
       "path": "day1.py",
-      "bytes": 37580,
-      "sha256": "fa3c7a15a825e36b82fc5885e150057f5dc565114bc221065fbc24ae42cc2faa"
+      "bytes": 38075,
+      "sha256": "7fa7423d4761783a913e18544831088c944eae169d05bc3937bbd1cf69424870"
     },
     {
       "path": "gate/__init__.py",

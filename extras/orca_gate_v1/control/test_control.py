@@ -316,6 +316,78 @@ class ControlDrillTests(unittest.TestCase):
         self.assertEqual(self.snapshot(runtime), runtime_before)
         self.assertEqual(switch.read_bytes(), switch_before)
 
+    # ------------------------------------------- B2 orphan open reservation
+    def _seed_orphan_open_reservation(self, budget_id="budget-orphan", cap=50):
+        """Insert an unresolved reservation whose action row does not exist.
+
+        ``foreign_keys=OFF`` is the state the reviewer reproduced with, so the
+        orphan row reaches the ledger exactly as an interrupted writer would
+        leave it.
+        """
+        db = self.root / "state" / "orca_gate_v1" / "gate.sqlite3"
+        conn = sqlite3.connect(db, isolation_level=None)
+        try:
+            conn.execute("PRAGMA foreign_keys=OFF")
+            conn.execute(
+                "INSERT INTO budget(budget_id,dimension,period,cap,spent,reserved) "
+                "VALUES(?,?,?,?,?,?)", (budget_id, "tokens", "day", 1000, 0, cap))
+            conn.execute(
+                "INSERT INTO reservations(action_id,budget_id,cap,actual,bill_ref) "
+                "VALUES('missing-action',?,?,NULL,NULL)", (budget_id, cap))
+        finally:
+            conn.close()
+
+    def test_rollback_holds_on_orphan_open_reservation_without_action(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        self._seed_orphan_open_reservation()
+        runtime = self.root / "tools" / "orca_gate_v1"
+        switch = self.root / "state" / "orca_gate_v1" / "enabled.json"
+        ledger = self.root / "state" / "orca_gate_v1" / "gate.sqlite3"
+        runtime_before = self.snapshot(runtime)
+        switch_before = switch.read_bytes()
+        ledger_before = _sha256(ledger)
+        code, out, proc = self.rollback(self.root)
+        self.assertEqual(code, 4, (out, proc.stderr))
+        self.assertEqual(out["status"], "HOLD")
+        self.assertIn("missing-action", out["detail"])
+        self.assertEqual(self.snapshot(runtime), runtime_before)
+        self.assertEqual(switch.read_bytes(), switch_before)
+        self.assertEqual(_sha256(ledger), ledger_before)
+        self.assertTrue((runtime / "day1.py").is_file())
+        self.assertTrue(switch.is_file())
+
+    def test_install_holds_on_orphan_open_reservation_without_action(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        self._seed_orphan_open_reservation()
+        runtime = self.root / "tools" / "orca_gate_v1"
+        switch = self.root / "state" / "orca_gate_v1" / "enabled.json"
+        ledger = self.root / "state" / "orca_gate_v1" / "gate.sqlite3"
+        runtime_before = self.snapshot(runtime)
+        switch_before = switch.read_bytes()
+        ledger_before = _sha256(ledger)
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 4, (out, proc.stderr))
+        self.assertEqual(out["status"], "HOLD")
+        self.assertEqual(out["reason"], "nonterminal_actions_or_open_occupancy_preserve")
+        self.assertIn("missing-action", out["detail"])
+        self.assertEqual(self.snapshot(runtime), runtime_before)
+        self.assertEqual(switch.read_bytes(), switch_before)
+        self.assertEqual(_sha256(ledger), ledger_before)
+
+    # ------------------------------------------- B1 install intermediate junction
+    def test_install_refuses_intermediate_tools_junction(self):
+        outside = self.make_outside()
+        self.make_junction(self.root / "tools", outside)
+        code, out, proc = self.install(self.root)
+        self.assertNotEqual(code, 0, (out, proc.stderr))
+        self.assertEqual(out["status"], "CONFLICT")
+        self.assertIn("runtime_dir", out["reason"])
+        self.assertIn("link", out["reason"])
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((self.root / "state").exists())
+
     # ------------------------------------------- N1 bundle digest in shadow
     def test_shadow_record_carries_the_real_bundle_sha256(self):
         code, out, proc = self.install(self.root)

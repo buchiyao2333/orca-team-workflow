@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import stat
 from pathlib import Path
 
 SCRIPT_PATH = Path(__file__).resolve()
@@ -119,15 +120,28 @@ class Layout:
 
 
 def _is_link(path: Path) -> bool:
+    """True for any path that can redirect a write: symlink, junction or any
+    other Windows reparse point. A missing path is not a link; any other
+    inspection error fails closed.
+    """
     try:
         if path.is_symlink():
             return True
         is_junction = getattr(path, "is_junction", None)
         if is_junction is not None and is_junction():
             return True
+    except FileNotFoundError:
+        return False
     except OSError:
         return True
-    return False
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
 
 
 def _check_chain(root: Path, target: Path, label: str) -> None:

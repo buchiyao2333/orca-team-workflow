@@ -29,6 +29,7 @@ import json
 import os
 import secrets
 import sqlite3
+import stat
 from pathlib import Path
 
 SUPPORTED_BATCH = "v2.0.0-rc.1"
@@ -56,15 +57,28 @@ def _now() -> str:
 
 
 def _is_link(path: Path) -> bool:
+    """True for any path that can redirect a write: symlink, junction or any
+    other Windows reparse point. A missing path is not a link; any other
+    inspection error fails closed.
+    """
     try:
         if path.is_symlink():
             return True
         is_junction = getattr(path, "is_junction", None)
         if is_junction is not None and is_junction():
             return True
+    except FileNotFoundError:
+        return False
     except OSError:
         return True
-    return False
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -241,6 +255,14 @@ def _inspect_ledger(db_path: Path) -> dict:
         states = {str(row["state"]): int(row["n"]) for row in state_rows}
         slot_total = int(conn.execute("SELECT COUNT(*) FROM slot").fetchone()[0])
         open_reservations = int(conn.execute("SELECT COUNT(*) FROM reservations WHERE actual IS NULL").fetchone()[0])
+        # B2: an unresolved reservation whose action row is missing never joins
+        # to ``action``, so it is counted separately and always holds.
+        orphan_open_rows = [dict(row) for row in conn.execute(
+            "SELECT r.action_id,r.budget_id,r.cap FROM reservations r "
+            "WHERE r.actual IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM action a WHERE a.action_id=r.action_id) "
+            "ORDER BY r.budget_id, r.action_id")]
+        fk_violations = [[str(v) for v in row] for row in conn.execute("PRAGMA foreign_key_check")]
         meta = conn.execute("SELECT db_id FROM meta WHERE singleton=1").fetchone()
         db_id = str(meta[0]) if meta is not None else None
     except sqlite3.Error as exc:
@@ -255,13 +277,15 @@ def _inspect_ledger(db_path: Path) -> dict:
         "open_reservations": open_reservations,
         "db_id": db_id,
     }
-    if nonterminal or open_reservation_rows or held_slots:
+    if nonterminal or open_reservation_rows or held_slots or open_reservations > 0 or fk_violations:
         return {
             "status": "hold",
             "reason": "nonterminal_actions_or_open_occupancy_preserve",
             "detail": {
                 "nonterminal_actions": nonterminal,
                 "open_reservation_rows": open_reservation_rows,
+                "orphan_open_reservations": orphan_open_rows,
+                "foreign_key_violations": fk_violations[:20],
                 "held_slots": held_slots,
                 **info,
             },
@@ -393,6 +417,7 @@ def _restore_runtime(root: Path, runtime_dir: Path, old: dict[str, bytes], new_f
         if d.is_dir() and not _is_link(d):
             for dirpath, _dirnames, _filenames in os.walk(d, topdown=False):
                 p = Path(dirpath)
+                _check_chain(root, p, "runtime_dir")
                 try:
                     if not any(p.iterdir()):
                         p.rmdir()
@@ -400,6 +425,7 @@ def _restore_runtime(root: Path, runtime_dir: Path, old: dict[str, bytes], new_f
                     pass
     if not old:
         if runtime_dir.is_dir() and not _is_link(runtime_dir):
+            _check_chain(root, runtime_dir, "runtime_dir")
             try:
                 if not any(runtime_dir.iterdir()):
                     runtime_dir.rmdir()
@@ -654,6 +680,7 @@ def main(argv: list[str] | None = None) -> int:
             if lock_acquired and lock_path is not None:
                 lock_acquired = False
                 try:
+                    _check_chain(root, lock_path, "lock")
                     lock_path.unlink()
                 except FileNotFoundError:
                     pass
@@ -775,14 +802,19 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if lock_acquired and lock_path is not None:
             try:
-                current_lock = json.loads(lock_path.read_text(encoding="utf-8"))
-                if current_lock.get("nonce") == lock_nonce:
-                    lock_path.unlink()
-            except Exception:  # noqa: BLE001
+                _check_chain(root, lock_path, "lock")
+            except (OSError, Stop):
+                pass
+            else:
                 try:
-                    lock_path.unlink()
-                except OSError:
-                    pass
+                    current_lock = json.loads(lock_path.read_text(encoding="utf-8"))
+                    if current_lock.get("nonce") == lock_nonce:
+                        lock_path.unlink()
+                except Exception:  # noqa: BLE001
+                    try:
+                        lock_path.unlink()
+                    except OSError:
+                        pass
     return _emit(result, code)
 
 

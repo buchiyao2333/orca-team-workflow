@@ -25,6 +25,7 @@ import json
 import os
 import secrets
 import sqlite3
+import stat
 import subprocess
 from pathlib import Path
 
@@ -93,15 +94,28 @@ def _now() -> str:
 
 
 def _is_link(path: Path) -> bool:
+    """True for any path that can redirect a write: symlink, junction or any
+    other Windows reparse point. A missing path is not a link; any other
+    inspection error fails closed.
+    """
     try:
         if path.is_symlink():
             return True
         is_junction = getattr(path, "is_junction", None)
         if is_junction is not None and is_junction():
             return True
+    except FileNotFoundError:
+        return False
     except OSError:
         return True
-    return False
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    attrs = getattr(st, "st_file_attributes", 0)
+    return bool(attrs & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400))
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -116,7 +130,12 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _atomic_write(path: Path, data: bytes, root: Path | None = None, label: str = "file") -> None:
+    """Write atomically; when ``root`` is given, re-validate the whole path
+    chain (including the temporary sibling) before touching the filesystem.
+    """
+    if root is not None:
+        _check_chain(root, path, label)
     tmp = path.with_name(f".{path.name}.orca-tmp-{os.getpid()}-{secrets.token_hex(3)}")
     try:
         with open(tmp, "xb") as fh:
@@ -192,7 +211,8 @@ def _safe_target(base: Path, rel: object) -> Path:
     return target
 
 
-def _log_step(steps_path: Path, actor: str, step: str, status: str, **detail: object) -> None:
+def _log_step(root: Path, steps_path: Path, actor: str, step: str, status: str, **detail: object) -> None:
+    _check_chain(root, steps_path, "steps")
     seq = 1
     if steps_path.is_file():
         with open(steps_path, "rb") as fh:
@@ -303,27 +323,42 @@ def _precheck_ledger_occupancy(db_path: Path) -> dict:
             "JOIN action a ON a.action_id=s.action_id "
             "WHERE a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') "
             "ORDER BY s.resource_id,s.slot_no")]
+        # B2: count every unresolved reservation in the table itself, not only
+        # the ones that join to an action row, so an orphaned open reservation
+        # cannot slip past the occupancy check.
+        open_reservations = int(conn.execute(
+            "SELECT COUNT(*) FROM reservations WHERE actual IS NULL").fetchone()[0])
+        orphan_open_rows = [dict(row) for row in conn.execute(
+            "SELECT r.action_id,r.budget_id,r.cap FROM reservations r "
+            "WHERE r.actual IS NULL AND NOT EXISTS ("
+            "SELECT 1 FROM action a WHERE a.action_id=r.action_id) "
+            "ORDER BY r.budget_id, r.action_id")]
+        fk_violations = [[str(v) for v in row] for row in conn.execute("PRAGMA foreign_key_check")]
     except sqlite3.Error as exc:
         raise Stop(EXIT_HOLD, "HOLD", "ledger_read_error_preserve", f"{type(exc).__name__}: {exc}") from exc
     finally:
         if conn is not None:
             conn.close()
-    if nonterminal or open_reservation_rows or held_slots:
+    if nonterminal or open_reservation_rows or held_slots or open_reservations > 0 or fk_violations:
         raise Stop(
             EXIT_HOLD,
             "HOLD",
             "nonterminal_actions_or_open_occupancy_preserve",
             json.dumps({"nonterminal_actions": nonterminal,
                         "open_reservation_rows": open_reservation_rows,
-                        "open_reservations": len(open_reservation_rows),
+                        "open_reservations": open_reservations,
+                        "orphan_open_reservations": orphan_open_rows,
+                        "foreign_key_violations": fk_violations[:20],
                         "held_slots": held_slots},
                        ensure_ascii=False)[:1500],
         )
     return {"status": "clear"}
 
 
-def _capture_runtime(runtime_dir: Path, backup_dir: Path) -> dict:
+def _capture_runtime(root: Path, runtime_dir: Path, backup_dir: Path) -> dict:
     """Copy the pre-upgrade runtime package byte-exactly into backup_dir."""
+    _check_chain(root, runtime_dir, "runtime_dir")
+    _check_chain(root, backup_dir, "runtime_backup_dir")
     if not runtime_dir.exists() and not _is_link(runtime_dir):
         return {"existed": False, "files": {}}
     if _is_link(runtime_dir) or not runtime_dir.is_dir():
@@ -350,7 +385,7 @@ def _capture_runtime(runtime_dir: Path, backup_dir: Path) -> dict:
     for rel, data in sorted(files.items()):
         dst = backup_dir / rel
         _ensure_dir(dst.parent)
-        _atomic_write(dst, data)
+        _atomic_write(dst, data, root, "runtime_backup_file")
     return {"existed": True, "files": files}
 
 
@@ -401,7 +436,7 @@ def _load_runtime_backup(backup_dir: Path, manifest_path: Path) -> dict:
     return {"existed": manifest["existed"], "files": files}
 
 
-def _write_runtime_backup_manifest(backup_dir: Path, manifest_path: Path, captured: dict) -> None:
+def _write_runtime_backup_manifest(root: Path, backup_dir: Path, manifest_path: Path, captured: dict) -> None:
     files = [{"path": rel, "bytes": len(data), "sha256": _sha256_bytes(data)}
              for rel, data in sorted(captured["files"].items())]
     manifest = {
@@ -414,7 +449,8 @@ def _write_runtime_backup_manifest(backup_dir: Path, manifest_path: Path, captur
         "captured_at": _now(),
     }
     _ensure_dir(backup_dir)
-    _atomic_write(manifest_path, (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    _atomic_write(manifest_path, (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+                  root, "runtime_backup_manifest")
 
 
 def _run_day1(runtime_dir: Path, root: Path, command: str, activation_nonce: str | None = None) -> tuple[int, dict | None, str]:
@@ -489,14 +525,15 @@ def _ledger_readback(runtime_dir: Path, db_path: Path) -> dict:
     }
 
 
-def _restore_previous_switch(enabled_path: Path, prev: dict) -> str:
+def _restore_previous_switch(root: Path, enabled_path: Path, prev: dict) -> str:
+    _check_chain(root, enabled_path, "switch")
     if prev.get("existed") is True:
         data = str(prev.get("content", "")).encode("utf-8")
         if _sha256_bytes(data) != prev.get("sha256"):
             raise Stop(EXIT_VERIFY, "FAILED", "previous_switch_digest_mismatch", str(enabled_path))
         if enabled_path.exists() and not _is_link(enabled_path) and enabled_path.read_bytes() == data:
             return "kept"
-        _atomic_write(enabled_path, data)
+        _atomic_write(enabled_path, data, root, "switch")
         if _sha256_file(enabled_path) != prev.get("sha256"):
             raise Stop(EXIT_VERIFY, "FAILED", "previous_switch_restore_readback_failed", str(enabled_path))
         return "restored"
@@ -508,31 +545,35 @@ def _restore_previous_switch(enabled_path: Path, prev: dict) -> str:
     return "absent"
 
 
-def _restore_runtime(runtime_dir: Path, captured: dict, plan: dict) -> str:
+def _restore_runtime(root: Path, runtime_dir: Path, captured: dict, plan: dict) -> str:
     old_files: dict[str, bytes] = captured["files"]
     changed = 0
+    _check_chain(root, runtime_dir, "runtime_dir")
     for rel, data in old_files.items():
         dst = runtime_dir / rel
         _ensure_dir(dst.parent)
         if dst.is_file() and not _is_link(dst) and dst.read_bytes() == data:
             continue
-        _atomic_write(dst, data)
+        _atomic_write(dst, data, root, "runtime_file")
         changed += 1
     for rel in plan["entries"]:
         if rel in old_files:
             continue
         dst = runtime_dir / rel
+        _check_chain(root, dst, "runtime_file")
         if dst.exists() and not _is_link(dst):
             dst.unlink()
             changed += 1
     bundle_dst = runtime_dir / "bundle.json"
     if "bundle.json" not in old_files:
+        _check_chain(root, bundle_dst, "bundle_json")
         if bundle_dst.exists() and not _is_link(bundle_dst):
             bundle_dst.unlink()
             changed += 1
     for name in ("gate", "contracts"):
         d = runtime_dir / name
         if d.is_dir() and not _is_link(d):
+            _check_chain(root, d, "runtime_dir")
             try:
                 if not any(d.iterdir()):
                     d.rmdir()
@@ -540,6 +581,7 @@ def _restore_runtime(runtime_dir: Path, captured: dict, plan: dict) -> str:
                 pass
     if not captured["existed"]:
         if runtime_dir.is_dir() and not _is_link(runtime_dir):
+            _check_chain(root, runtime_dir, "runtime_dir")
             try:
                 if not any(runtime_dir.iterdir()):
                     runtime_dir.rmdir()
@@ -651,6 +693,7 @@ def main(argv: list[str] | None = None) -> int:
         # --- exclusive maintenance lock --------------------------------------
         _ensure_dir(state_dir)
         lock_nonce = secrets.token_hex(16)
+        _check_chain(root, lock_path, "lock")
         try:
             fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError as exc:
@@ -669,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
         lock_acquired = True
         may_log = True
         _ensure_dir(rb_dir)
-        _log_step(steps_path, "install", "lock", "done", pid=os.getpid())
+        _log_step(root, steps_path, "install", "lock", "done", pid=os.getpid())
 
         def fault(step_name: str) -> None:
             if args.fault_after == step_name:
@@ -679,13 +722,13 @@ def main(argv: list[str] | None = None) -> int:
         bundle, bundle_bytes = _verify_source(source)
         plan = _build_runtime_plan(source, bundle, bundle_bytes)
         result["bundle_sha256"] = plan["bundle_sha256"]
-        _log_step(steps_path, "install", "source-verify", "done",
+        _log_step(root, steps_path, "install", "source-verify", "done",
                   file_count=plan["file_count"], bundle_sha256=plan["bundle_sha256"])
 
         # --- ledger occupancy pre-check (read only, before any runtime write) -
         occupancy = _precheck_ledger_occupancy(db_path)
         result["ledger_precheck"] = occupancy
-        _log_step(steps_path, "install", "ledger-precheck", "done", ledger_status=occupancy["status"])
+        _log_step(root, steps_path, "install", "ledger-precheck", "done", ledger_status=occupancy["status"])
 
         # --- capture old switch + old runtime (before any write) -------------
         sw_exists = enabled_path.exists() or _is_link(enabled_path)
@@ -724,7 +767,8 @@ def main(argv: list[str] | None = None) -> int:
             prev_record = old_prev
             prev_kept = True
         else:
-            _atomic_write(prev_path, (json.dumps(prev_record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            _atomic_write(prev_path, (json.dumps(prev_record, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+                          root, "previous_switch")
 
         back_exists = runtime_backup_json.is_file() and not _is_link(runtime_backup_json)
         if back_exists:
@@ -733,8 +777,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if runtime_backup_json.exists() or _is_link(runtime_backup_json):
                 raise Stop(EXIT_CONFLICT, "CONFLICT", "runtime_backup_manifest_invalid", str(runtime_backup_json))
-            captured = _capture_runtime(runtime_dir, runtime_backup_dir)
-            _write_runtime_backup_manifest(runtime_backup_dir, runtime_backup_json, captured)
+            captured = _capture_runtime(root, runtime_dir, runtime_backup_dir)
+            _write_runtime_backup_manifest(root, runtime_backup_dir, runtime_backup_json, captured)
             backup_kept = False
         result["backup"] = {
             "runtime_before_existed": captured["existed"],
@@ -743,7 +787,7 @@ def main(argv: list[str] | None = None) -> int:
             "previous_switch_existed": prev_record["existed"],
             "previous_switch_kept": prev_kept,
         }
-        _log_step(steps_path, "install", "backup-previous", "done",
+        _log_step(root, steps_path, "install", "backup-previous", "done",
                   runtime_existed=captured["existed"], runtime_files=len(captured["files"]),
                   runtime_backup_kept=backup_kept, previous_existed=prev_record["existed"], previous_kept=prev_kept)
 
@@ -789,8 +833,8 @@ def main(argv: list[str] | None = None) -> int:
                 manifest_bytes = manifest_path.read_bytes()
                 manifest_action = "kept"
         if manifest_action == "written":
-            _atomic_write(manifest_path, manifest_bytes)
-        _log_step(steps_path, "install", "manifest", "done" if manifest_action == "written" else "kept",
+            _atomic_write(manifest_path, manifest_bytes, root, "manifest")
+        _log_step(root, steps_path, "install", "manifest", "done" if manifest_action == "written" else "kept",
                   manifest_sha256=_sha256_bytes(manifest_bytes), action=manifest_action)
         fault("manifest")
 
@@ -804,30 +848,32 @@ def main(argv: list[str] | None = None) -> int:
             data = plan["entries"][rel]
             dst = _safe_target(runtime_dir, rel)
             _ensure_dir(dst.parent)
+            _check_chain(root, dst, "runtime_file")
             if dst.exists() or _is_link(dst):
                 if _is_link(dst) or not dst.is_file():
                     raise Stop(EXIT_CONFLICT, "CONFLICT", "runtime_target_not_regular_file", rel)
                 if dst.read_bytes() == data:
                     skipped += 1
                     continue
-                _atomic_write(dst, data)
+                _atomic_write(dst, data, root, "runtime_file")
                 updated += 1
             else:
-                _atomic_write(dst, data)
+                _atomic_write(dst, data, root, "runtime_file")
                 copied += 1
             if _sha256_bytes(dst.read_bytes()) != _sha256_bytes(data):
                 raise Stop(EXIT_VERIFY, "FAILED", "runtime_copy_readback_failed", rel)
         bundle_dst = runtime_dir / "bundle.json"
+        _check_chain(root, bundle_dst, "bundle_json")
         if bundle_dst.exists() or _is_link(bundle_dst):
             if _is_link(bundle_dst) or not bundle_dst.is_file():
                 raise Stop(EXIT_CONFLICT, "CONFLICT", "bundle_json_not_regular_file", str(bundle_dst))
             if bundle_dst.read_bytes() != plan["bundle_bytes"]:
-                _atomic_write(bundle_dst, plan["bundle_bytes"])
+                _atomic_write(bundle_dst, plan["bundle_bytes"], root, "bundle_json")
                 bundle_action = "updated"
             else:
                 bundle_action = "kept"
         else:
-            _atomic_write(bundle_dst, plan["bundle_bytes"])
+            _atomic_write(bundle_dst, plan["bundle_bytes"], root, "bundle_json")
             bundle_action = "written"
         if _sha256_file(bundle_dst) != plan["bundle_sha256"]:
             raise Stop(EXIT_VERIFY, "FAILED", "bundle_json_readback_failed", str(bundle_dst))
@@ -861,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
             "skipped": skipped,
             "bundle_json": bundle_action,
         }
-        _log_step(steps_path, "install", "copy-runtime", "done", copied=copied, updated=updated,
+        _log_step(root, steps_path, "install", "copy-runtime", "done", copied=copied, updated=updated,
                   skipped=skipped, bundle_json=bundle_action, bundle_sha256=plan["bundle_sha256"])
         fault("copy-runtime")
 
@@ -889,7 +935,7 @@ def main(argv: list[str] | None = None) -> int:
         ledger_info["path"] = str(db_path)
         ledger_info["status"] = ledger_action
         result["ledger"] = ledger_info
-        _log_step(steps_path, "install", "init-ledger", "done", action=ledger_action, db_id=ledger_info["db_id"],
+        _log_step(root, steps_path, "install", "init-ledger", "done", action=ledger_action, db_id=ledger_info["db_id"],
                   journal_mode=ledger_info["journal_mode"], synchronous=ledger_info["synchronous"])
         fault("init-ledger")
 
@@ -900,10 +946,10 @@ def main(argv: list[str] | None = None) -> int:
             if (rc != 0 or not isinstance(parsed, dict) or parsed.get("status") != "OK"
                     or parsed.get("code") != 0 or parsed.get("production_enabled") is not False
                     or parsed.get("external_effects") != 0):
-                _log_step(steps_path, "install", f"verify-{command}", "failed", exit_code=rc, output=raw_out[-400:])
+                _log_step(root, steps_path, "install", f"verify-{command}", "failed", exit_code=rc, output=raw_out[-400:])
                 raise Stop(EXIT_VERIFY, "FAILED", f"day1_{command}_failed", f"exit={rc} output={raw_out[-300:]}")
             entry_checks[command] = {"exit_code": rc, "status": parsed.get("status"), "phase": parsed.get("phase")}
-        _log_step(steps_path, "install", "verify-entry", "done", **entry_checks)
+        _log_step(root, steps_path, "install", "verify-entry", "done", **entry_checks)
         fault("verify-entry")
 
         # --- write switch last ----------------------------------------------
@@ -930,7 +976,9 @@ def main(argv: list[str] | None = None) -> int:
                     and old_sw.get("production_enabled") is False):
                 switch_existing_ok = True
         if not switch_existing_ok:
-            _atomic_write(enabled_path, (json.dumps(switch_obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            _atomic_write(enabled_path, (json.dumps(switch_obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+                          root, "switch")
+        _check_chain(root, enabled_path, "switch")
         readback = json.loads(enabled_path.read_text(encoding="utf-8"))
         if (readback.get("enabled") is not True or readback.get("batch") != SUPPORTED_BATCH
                 or readback.get("bundle_sha256") != plan["bundle_sha256"]
@@ -944,28 +992,29 @@ def main(argv: list[str] | None = None) -> int:
             "bundle_sha256": plan["bundle_sha256"],
             "action": "kept" if switch_existing_ok else "written",
         }
-        _log_step(steps_path, "install", "enable-switch", "kept" if switch_existing_ok else "done",
+        _log_step(root, steps_path, "install", "enable-switch", "kept" if switch_existing_ok else "done",
                   enabled=True, bundle_sha256=plan["bundle_sha256"])
 
         # --- release maintenance lock, then verify the normal enabled path ---
         if lock_acquired and lock_path is not None:
             lock_acquired = False
             try:
+                _check_chain(root, lock_path, "lock")
                 lock_path.unlink()
             except FileNotFoundError:
                 pass
         rc, parsed, raw_out = _run_day1(runtime_dir, root, "preflight")
         if rc != 0 or not isinstance(parsed, dict) or parsed.get("status") != "OK" or parsed.get("phase") != "normal":
-            _log_step(steps_path, "install", "post-enable-preflight", "failed", exit_code=rc, output=raw_out[-400:])
-            switch_restore = _restore_previous_switch(enabled_path, prev_record)
-            runtime_restore = _restore_runtime(runtime_dir, captured, plan)
+            _log_step(root, steps_path, "install", "post-enable-preflight", "failed", exit_code=rc, output=raw_out[-400:])
+            switch_restore = _restore_previous_switch(root, enabled_path, prev_record)
+            runtime_restore = _restore_runtime(root, runtime_dir, captured, plan)
             result["switch"].update(enabled=False, rollback_of_switch=switch_restore)
             if isinstance(result.get("runtime"), dict):
                 result["runtime"]["rollback_of_runtime"] = runtime_restore
             raise Stop(EXIT_VERIFY, "FAILED", "post_enable_preflight_failed", f"exit={rc} output={raw_out[-300:]}")
-        _log_step(steps_path, "install", "post-enable-preflight", "done", exit_code=rc, phase=parsed.get("phase"))
+        _log_step(root, steps_path, "install", "post-enable-preflight", "done", exit_code=rc, phase=parsed.get("phase"))
 
-        _log_step(steps_path, "install", "install-complete", "done", bundle_sha256=plan["bundle_sha256"])
+        _log_step(root, steps_path, "install", "install-complete", "done", bundle_sha256=plan["bundle_sha256"])
         result.update(status="OK", code=0, reason="OK", detail="")
         code = 0
     except Stop as exc:
@@ -973,30 +1022,35 @@ def main(argv: list[str] | None = None) -> int:
         code = exc.code
         if may_log and steps_path is not None and steps_path.parent.is_dir():
             try:
-                _log_step(steps_path, "install", "install-stop", exc.status.lower(),
+                _log_step(root, steps_path, "install", "install-stop", exc.status.lower(),
                           code=exc.code, reason=exc.reason, detail=exc.detail[:500])
-            except OSError:
+            except (OSError, Stop):
                 pass
     except Exception as exc:  # noqa: BLE001
         result.update(status="FAILED", code=EXIT_VERIFY, reason="unexpected_error", detail=f"{type(exc).__name__}: {exc}")
         code = EXIT_VERIFY
         if may_log and steps_path is not None and steps_path.parent.is_dir():
             try:
-                _log_step(steps_path, "install", "install-stop", "failed", code=code,
+                _log_step(root, steps_path, "install", "install-stop", "failed", code=code,
                           reason="unexpected_error", detail=str(exc)[:500])
-            except OSError:
+            except (OSError, Stop):
                 pass
     finally:
         if lock_acquired and lock_path is not None:
             try:
-                current = json.loads(lock_path.read_text(encoding="utf-8"))
-                if current.get("nonce") == lock_nonce:
-                    lock_path.unlink()
-            except Exception:  # noqa: BLE001
+                _check_chain(root, lock_path, "lock")
+            except (OSError, Stop):
+                pass
+            else:
                 try:
-                    lock_path.unlink()
-                except OSError:
-                    pass
+                    current = json.loads(lock_path.read_text(encoding="utf-8"))
+                    if current.get("nonce") == lock_nonce:
+                        lock_path.unlink()
+                except Exception:  # noqa: BLE001
+                    try:
+                        lock_path.unlink()
+                    except OSError:
+                        pass
 
     try:
         sys.stdout.reconfigure(encoding="utf-8")
