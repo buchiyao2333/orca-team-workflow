@@ -144,6 +144,35 @@ def _ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+def _check_chain(root: Path, target: Path, label: str) -> None:
+    """Reject any symlink/junction between ``root`` and ``target``.
+
+    Every component is inspected (never only the leaf) and the resolved target
+    must stay strictly inside the resolved root, so <root>/tools and
+    <root>/state cannot redirect a write or delete outside the root.
+    """
+    root_resolved = root.resolve()
+    if _is_link(root) or _is_link(root_resolved):
+        raise Stop(EXIT_CONFLICT, "CONFLICT", f"{label}_root_is_link", str(root))
+    try:
+        rel_parts = target.relative_to(root_resolved).parts
+    except ValueError:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_escape", str(target))
+    current = root_resolved
+    for part in rel_parts:
+        current = current / part
+        if _is_link(current):
+            raise Stop(EXIT_CONFLICT, "CONFLICT", f"{label}_path_component_is_link", str(current))
+    try:
+        resolved = target.resolve()
+        inside = resolved == root_resolved or resolved.is_relative_to(root_resolved)
+    except (OSError, ValueError) as exc:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_unresolvable",
+                   f"{type(exc).__name__}: {exc}") from exc
+    if not inside:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_escape", str(target))
+
+
 def _safe_target(base: Path, rel: object) -> Path:
     """Join a manifest-relative path and refuse anything outside ``base``."""
     if not isinstance(rel, str) or not rel or "\x00" in rel:
@@ -258,26 +287,36 @@ def _precheck_ledger_occupancy(db_path: Path) -> dict:
         conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only=ON")
-        busy = [dict(row) for row in conn.execute(
+        # Fail-closed occupancy: a non-terminal action (PREPARED, IN_FLIGHT,
+        # UNKNOWN or any unexpected state), an unresolved reservation or a
+        # slot held by a non-terminal action all stop the install. Resource
+        # and budget names are never used to guess whether it is busy.
+        nonterminal = [dict(row) for row in conn.execute(
             "SELECT action_id,k,kind,logical_slot,state FROM action "
-            "WHERE state IN ('UNKNOWN','IN_FLIGHT') ORDER BY action_id")]
-        open_reservations = int(conn.execute(
-            "SELECT COUNT(*) FROM reservations WHERE actual IS NULL").fetchone()[0])
-        unknown_slots = [dict(row) for row in conn.execute(
-            "SELECT a.action_id,a.state,s.resource_id,s.slot_no FROM slot s JOIN action a USING(action_id) "
-            "WHERE lower(s.resource_id) LIKE '%gateway%' AND a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') "
+            "WHERE state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') ORDER BY action_id")]
+        open_reservation_rows = [dict(row) for row in conn.execute(
+            "SELECT r.action_id,a.state,r.budget_id,r.cap FROM reservations r "
+            "JOIN action a ON a.action_id=r.action_id "
+            "WHERE r.actual IS NULL ORDER BY r.budget_id, r.action_id")]
+        held_slots = [dict(row) for row in conn.execute(
+            "SELECT a.action_id,a.state,a.kind,s.resource_id,s.slot_no FROM slot s "
+            "JOIN action a ON a.action_id=s.action_id "
+            "WHERE a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') "
             "ORDER BY s.resource_id,s.slot_no")]
     except sqlite3.Error as exc:
         raise Stop(EXIT_HOLD, "HOLD", "ledger_read_error_preserve", f"{type(exc).__name__}: {exc}") from exc
     finally:
         if conn is not None:
             conn.close()
-    if busy or open_reservations or unknown_slots:
+    if nonterminal or open_reservation_rows or held_slots:
         raise Stop(
             EXIT_HOLD,
             "HOLD",
-            "unknown_or_inflight_actions_or_occupancy_preserve",
-            json.dumps({"busy": busy, "open_reservations": open_reservations, "gateway_slots": unknown_slots},
+            "nonterminal_actions_or_open_occupancy_preserve",
+            json.dumps({"nonterminal_actions": nonterminal,
+                        "open_reservation_rows": open_reservation_rows,
+                        "open_reservations": len(open_reservation_rows),
+                        "held_slots": held_slots},
                        ensure_ascii=False)[:1500],
         )
     return {"status": "clear"}
@@ -591,6 +630,23 @@ def main(argv: list[str] | None = None) -> int:
         steps_path = rb_dir / "steps.jsonl"
         result.update(runtime_dir=str(runtime_dir), state_dir=str(state_dir),
                       rollback_dir=str(rb_dir), steps_path=str(steps_path))
+
+        # Reject intermediate symlink/junction components so <root>/tools and
+        # <root>/state can never redirect a write or delete outside the root.
+        for label, target in (
+            ("runtime_dir", runtime_dir),
+            ("state_dir", state_dir),
+            ("rollback_dir", rb_dir),
+            ("switch", enabled_path),
+            ("lock", lock_path),
+            ("ledger", db_path),
+            ("runtime_backup_dir", runtime_backup_dir),
+            ("runtime_backup_manifest", runtime_backup_json),
+            ("manifest", manifest_path),
+            ("previous_switch", prev_path),
+            ("steps", steps_path),
+        ):
+            _check_chain(root, target, label)
 
         # --- exclusive maintenance lock --------------------------------------
         _ensure_dir(state_dir)

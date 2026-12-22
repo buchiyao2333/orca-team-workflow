@@ -46,6 +46,28 @@ def _sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _make_junction(link, target):
+    """Create a real Windows junction (POSIX: directory symlink)."""
+    target.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        proc = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                              capture_output=True)
+        if proc.returncode != 0:
+            raise RuntimeError("mklink /J failed: %r %r" % (proc.stdout, proc.stderr))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def _drop_junction(link):
+    try:
+        if link.is_symlink():
+            os.unlink(link)
+        elif link.is_dir() or getattr(link, "is_junction", lambda: False)():
+            os.rmdir(link)
+    except OSError:
+        pass
+
+
 class ControlDrillTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="orca-gate-control-"))
@@ -185,6 +207,130 @@ class ControlDrillTests(unittest.TestCase):
         self.assertIn("path_invalid", out["reason"])
         self.assertFalse(escape_target.exists())
         self.assertTrue((self.root / "tools" / "orca_gate_v1").is_dir())
+
+    # ------------------------------------------- B1/B3 intermediate junctions
+    def make_outside(self):
+        outside = Path(tempfile.mkdtemp(prefix="orca-gate-outside-"))
+        self.addCleanup(lambda: shutil.rmtree(outside, ignore_errors=True))
+        return outside
+
+    def make_junction(self, link, target):
+        _make_junction(link, target)
+        self.addCleanup(_drop_junction, link)
+
+    def snapshot(self, base):
+        return {p.relative_to(base).as_posix(): _sha256(p)
+                for p in Path(base).rglob("*") if p.is_file()}
+
+    def test_rollback_refuses_intermediate_tools_junction(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        runtime = self.root / "tools" / "orca_gate_v1"
+        outside = self.make_outside()
+        shutil.copytree(runtime, outside / "orca_gate_v1")
+        before = self.snapshot(outside)
+        os.replace(self.root / "tools", self.root / "tools.aside")
+        self.make_junction(self.root / "tools", outside)
+        code, out, proc = self.rollback(self.root)
+        self.assertNotEqual(code, 0, (out, proc.stderr))
+        self.assertEqual(out["status"], "CONFLICT")
+        self.assertIn("runtime_dir", out["reason"])
+        self.assertIn("link", out["reason"])
+        self.assertEqual(self.snapshot(outside), before)
+        self.assertTrue((outside / "orca_gate_v1" / "day1.py").is_file())
+
+    def test_rollback_refuses_intermediate_state_junction(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        outside = self.make_outside()
+        os.replace(self.root / "state", self.root / "state.aside")
+        self.make_junction(self.root / "state", outside)
+        code, out, proc = self.rollback(self.root)
+        self.assertNotEqual(code, 0, (out, proc.stderr))
+        self.assertEqual(out["status"], "CONFLICT")
+        self.assertIn("state_dir", out["reason"])
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_shadow_refuses_intermediate_state_junction(self):
+        outside = self.make_outside()
+        self.make_junction(self.root / "state", outside)
+        code, out, proc = self.run_script(SOURCE / "day1.py", "shadow", root=self.root)
+        self.assertNotEqual(code, 0, (out, proc.stderr))
+        self.assertEqual(out["status"], "HOLD")
+        self.assertIn("state_dir", out["reason"])
+        self.assertIn("link", out["reason"])
+        self.assertEqual(list(outside.iterdir()), [])
+
+    # ------------------------------------------- B2 fail-closed occupancy
+    def _seed_prepared_action(self, budget=None, slot=None):
+        db = self.root / "state" / "orca_gate_v1" / "gate.sqlite3"
+        conn = sqlite3.connect(db, isolation_level=None)
+        try:
+            conn.execute(
+                "INSERT INTO action(action_id,k,kind,logical_slot,claim_key,request_sha,"
+                "intent_json,approval_id,expected_version,scope_sha,state,rev,terminal_ref) "
+                "VALUES('a-prep','k-prep','execute','slot-prep','claim-prep','req-prep',"
+                "'{}','approval-prep','v0','sha-prep','PREPARED',0,NULL)")
+            if budget is not None:
+                conn.execute(
+                    "INSERT INTO budget(budget_id,dimension,period,cap,spent,reserved) "
+                    "VALUES(?,?,?,?,?,?)", budget)
+                conn.execute(
+                    "INSERT INTO reservations(action_id,budget_id,cap,actual,bill_ref) "
+                    "VALUES('a-prep',?,?,NULL,NULL)", (budget[0], 50))
+            if slot is not None:
+                conn.execute(
+                    "INSERT INTO slot(resource_id,slot_no,action_id) VALUES(?,?,'a-prep')", slot)
+        finally:
+            conn.close()
+
+    def test_rollback_holds_on_prepared_action_with_ordinary_open_reservation(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        self._seed_prepared_action(budget=("budget-weekly", "tokens", "day", 1000, 0, 100))
+        runtime = self.root / "tools" / "orca_gate_v1"
+        switch = self.root / "state" / "orca_gate_v1" / "enabled.json"
+        runtime_before = self.snapshot(runtime)
+        switch_before = switch.read_bytes()
+        code, out, proc = self.rollback(self.root)
+        self.assertEqual(code, 4, (out, proc.stderr))
+        self.assertEqual(out["status"], "HOLD")
+        self.assertIn("budget-weekly", out["detail"])
+        self.assertEqual(self.snapshot(runtime), runtime_before)
+        self.assertEqual(switch.read_bytes(), switch_before)
+
+    def test_install_holds_on_prepared_action_with_ordinary_slot_and_empty_caps(self):
+        # install.py takes no capability list; the occupancy must be read from
+        # the ledger itself, not guessed from resource names or caps.
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        self._seed_prepared_action(slot=("disk", 0))
+        runtime = self.root / "tools" / "orca_gate_v1"
+        switch = self.root / "state" / "orca_gate_v1" / "enabled.json"
+        runtime_before = self.snapshot(runtime)
+        switch_before = switch.read_bytes()
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 4, (out, proc.stderr))
+        self.assertEqual(out["status"], "HOLD")
+        self.assertIn("disk", out["detail"])
+        self.assertEqual(self.snapshot(runtime), runtime_before)
+        self.assertEqual(switch.read_bytes(), switch_before)
+
+    # ------------------------------------------- N1 bundle digest in shadow
+    def test_shadow_record_carries_the_real_bundle_sha256(self):
+        code, out, proc = self.install(self.root)
+        self.assertEqual(code, 0, (out, proc.stderr))
+        runtime = self.root / "tools" / "orca_gate_v1"
+        expected = _sha256(runtime / "bundle.json")
+        code, out, proc = self.day1(self.root, "shadow")
+        self.assertEqual(code, 0, (out, proc.stderr))
+        self.assertRegex(out["bundle_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(out["bundle_sha256"], expected)
+        logs = list((self.root / "state" / "orca_gate_v1" / "shadow").glob("*.jsonl"))
+        self.assertEqual(len(logs), 1)
+        record = json.loads(logs[0].read_text(encoding="utf-8").splitlines()[-1])
+        self.assertRegex(record["bundle_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(record["bundle_sha256"], expected)
 
 
 if __name__ == "__main__":

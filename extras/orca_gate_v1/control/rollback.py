@@ -2,8 +2,9 @@
 """orca_gate_v1 v2.0.0-rc.1 one-key rollback.
 
 Exclusive maintenance lock -> verify root, manifest, old-runtime backup and
-switch backup -> if the ledger has UNKNOWN/IN_FLIGHT actions or open occupancy,
-keep the occupancy and evidence and stop (exit 4) -> if the runtime has a
+switch backup -> if the ledger has any non-terminal action, any open reservation
+or any slot held by a non-terminal action, keep the occupancy and evidence and
+stop (exit 4) without touching the switch -> if the runtime has a
 third-party change that is neither old nor new, stay disabled and report a
 conflict without overwriting (exit 3) -> immediately disable the switch ->
 atomically restore the old runtime file by file, delete files the new release
@@ -139,7 +140,37 @@ def _validate_manifest_rel_path(allowed_root: Path, rel: object, label: str) -> 
     return target
 
 
-def _log_step(steps_path: Path, step: str, status: str, **detail: object) -> None:
+def _check_chain(root: Path, target: Path, label: str) -> None:
+    """Reject any symlink/junction between ``root`` and ``target``.
+
+    Every component is inspected (never only the leaf) and the resolved target
+    must still sit strictly inside the resolved root. Called before the lock,
+    before reading rollback material and before every write or delete.
+    """
+    root_resolved = root.resolve()
+    if _is_link(root) or _is_link(root_resolved):
+        raise Stop(EXIT_CONFLICT, "CONFLICT", f"{label}_root_is_link", str(root))
+    try:
+        rel_parts = target.relative_to(root_resolved).parts
+    except ValueError:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_escape", str(target))
+    current = root_resolved
+    for part in rel_parts:
+        current = current / part
+        if _is_link(current):
+            raise Stop(EXIT_CONFLICT, "CONFLICT", f"{label}_path_component_is_link", str(current))
+    try:
+        resolved = target.resolve()
+        inside = resolved == root_resolved or resolved.is_relative_to(root_resolved)
+    except (OSError, ValueError) as exc:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_unresolvable",
+                   f"{type(exc).__name__}: {exc}") from exc
+    if not inside:
+        raise Stop(EXIT_VERIFY, "FAILED", f"{label}_path_escape", str(target))
+
+
+def _log_step(root: Path, steps_path: Path, step: str, status: str, **detail: object) -> None:
+    _check_chain(root, steps_path, "steps")
     seq = 1
     if steps_path.is_file():
         with open(steps_path, "rb") as fh:
@@ -189,23 +220,22 @@ def _inspect_ledger(db_path: Path) -> dict:
         integrity = [row[0] for row in conn.execute("PRAGMA integrity_check")]
         if integrity != ["ok"]:
             return {"status": "hold", "reason": "ledger_integrity_failed_preserve", "detail": {"integrity": [str(v) for v in integrity[:5]]}}
-        unknown = [dict(row) for row in conn.execute(
+        # Fail-closed occupancy: every non-terminal action (PREPARED,
+        # IN_FLIGHT, UNKNOWN or any unexpected state), every unresolved
+        # reservation and every slot held by a non-terminal action counts.
+        # Resource and budget names are never used to guess whether it is busy.
+        nonterminal = [dict(row) for row in conn.execute(
             "SELECT action_id,k,kind,logical_slot,state FROM action "
-            "WHERE state IN ('UNKNOWN','IN_FLIGHT') ORDER BY action_id")]
-        gateway_slots = [dict(row) for row in conn.execute(
-            "SELECT a.action_id,a.state,a.kind,s.resource_id,s.slot_no FROM slot s "
-            "JOIN action a ON a.action_id=s.action_id "
-            "WHERE a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') AND ("
-            "lower(s.resource_id) LIKE 'gateway%' OR s.resource_id LIKE '%18080%' "
-            "OR s.resource_id LIKE '%19222%' OR lower(s.resource_id) LIKE '%browser%') "
-            "ORDER BY s.resource_id, s.slot_no")]
-        gateway_reservations = [dict(row) for row in conn.execute(
+            "WHERE state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') ORDER BY action_id")]
+        open_reservation_rows = [dict(row) for row in conn.execute(
             "SELECT r.action_id,a.state,r.budget_id,r.cap FROM reservations r "
             "JOIN action a ON a.action_id=r.action_id "
-            "WHERE r.actual IS NULL AND a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') AND ("
-            "lower(r.budget_id) LIKE '%gateway%' OR r.budget_id LIKE '%18080%' "
-            "OR r.budget_id LIKE '%19222%' OR lower(r.budget_id) LIKE '%browser%') "
-            "ORDER BY r.budget_id, r.action_id")]
+            "WHERE r.actual IS NULL ORDER BY r.budget_id, r.action_id")]
+        held_slots = [dict(row) for row in conn.execute(
+            "SELECT a.action_id,a.state,a.kind,s.resource_id,s.slot_no FROM slot s "
+            "JOIN action a ON a.action_id=s.action_id "
+            "WHERE a.state NOT IN ('CONFIRMED','REJECTED_NO_EFFECT') "
+            "ORDER BY s.resource_id, s.slot_no")]
         action_total = int(conn.execute("SELECT COUNT(*) FROM action").fetchone()[0])
         state_rows = conn.execute("SELECT state, COUNT(*) AS n FROM action GROUP BY state ORDER BY state").fetchall()
         states = {str(row["state"]): int(row["n"]) for row in state_rows}
@@ -225,14 +255,14 @@ def _inspect_ledger(db_path: Path) -> dict:
         "open_reservations": open_reservations,
         "db_id": db_id,
     }
-    if unknown or gateway_slots or gateway_reservations:
+    if nonterminal or open_reservation_rows or held_slots:
         return {
             "status": "hold",
-            "reason": "unknown_or_inflight_actions_or_gateway_occupancy_preserve",
+            "reason": "nonterminal_actions_or_open_occupancy_preserve",
             "detail": {
-                "unknown_or_inflight_actions": unknown,
-                "unknown_gateway_occupancy": gateway_slots,
-                "unknown_gateway_reservations": gateway_reservations,
+                "nonterminal_actions": nonterminal,
+                "open_reservation_rows": open_reservation_rows,
+                "held_slots": held_slots,
                 **info,
             },
         }
@@ -335,11 +365,13 @@ def _classify_runtime(current: dict[str, str], old: dict[str, bytes], new_files:
     return "install_state", ""
 
 
-def _restore_runtime(runtime_dir: Path, old: dict[str, bytes], new_files: list[dict]) -> str:
+def _restore_runtime(root: Path, runtime_dir: Path, old: dict[str, bytes], new_files: list[dict]) -> str:
     new_rels = {entry["path"] for entry in new_files} | {"bundle.json"}
     changed = 0
+    _check_chain(root, runtime_dir, "runtime_dir")
     for rel, data in old.items():
         dst = runtime_dir / rel
+        _check_chain(root, dst, "runtime_file")
         if _is_link(dst.parent):
             raise Stop(EXIT_CONFLICT, "CONFLICT", "runtime_path_component_is_link", str(dst.parent))
         if not dst.parent.is_dir():
@@ -350,6 +382,7 @@ def _restore_runtime(runtime_dir: Path, old: dict[str, bytes], new_files: list[d
         changed += 1
     for rel in sorted(new_rels - set(old)):
         dst = runtime_dir / rel
+        _check_chain(root, dst, "runtime_file")
         if dst.exists():
             if _is_link(dst) or not dst.is_file():
                 raise Stop(EXIT_CONFLICT, "CONFLICT", "runtime_file_invalid", str(dst))
@@ -489,10 +522,29 @@ def main(argv: list[str] | None = None) -> int:
         result.update(root=str(root), source=str(source), state_dir=str(state_dir),
                       rollback_dir=str(rb_dir), steps_path=str(steps_path))
 
+        # Reject intermediate symlink/junction components before the lock, the
+        # material reads and every later write or delete: checking only the
+        # leaf would let <root>/tools or <root>/state escape the root.
+        for label, target in (
+            ("state_dir", state_dir),
+            ("rollback_dir", rb_dir),
+            ("switch", enabled_path),
+            ("lock", lock_path),
+            ("ledger", db_path),
+            ("runtime_dir", runtime_dir),
+            ("runtime_backup_dir", runtime_backup_dir),
+            ("runtime_backup_manifest", runtime_backup_json),
+            ("manifest", manifest_path),
+            ("previous_switch", prev_path),
+            ("steps", steps_path),
+        ):
+            _check_chain(root, target, label)
+
         # --- exclusive maintenance lock --------------------------------------
         if _is_link(state_dir) or not state_dir.is_dir():
             raise Stop(EXIT_CONFLICT, "CONFLICT", "state_dir_missing", str(state_dir))
         lock_nonce = secrets.token_hex(16)
+        _check_chain(root, lock_path, "lock")
         try:
             fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError as exc:
@@ -578,17 +630,18 @@ def main(argv: list[str] | None = None) -> int:
         already_rolled_back = state == "already_old" and switch_current_ok
 
         # --- ledger occupation checks (read only, never clear) ----------------
-        # Inspected before the already_rolled_back shortcut so a completed
-        # rollback can never mask a UNKNOWN/IN_FLIGHT action or gateway
-        # occupancy: HOLD (exit 4) keeps the occupancy and evidence.
+        # Inspected before the switch is disabled and before the
+        # already_rolled_back shortcut: any non-terminal action, open
+        # reservation or held slot stops at once with exit 4, keeping the
+        # occupancy, the evidence and the switch bytes untouched.
         ledger = _inspect_ledger(db_path)
         result["ledger"] = ledger
+        if ledger["status"] == "hold":
+            _log_step(root, steps_path, "rollback-hold", "hold", reason=ledger["reason"],
+                      ledger=ledger["detail"], switch_disabled="not_needed")
+            raise Stop(EXIT_HOLD, "HOLD", ledger["reason"], json.dumps(ledger["detail"], ensure_ascii=False)[:1500])
 
         if already_rolled_back:
-            if ledger["status"] == "hold":
-                _log_step(steps_path, "rollback-hold", "hold", reason=ledger["reason"],
-                          ledger=ledger["detail"], switch_disabled="not_needed")
-                raise Stop(EXIT_HOLD, "HOLD", ledger["reason"], json.dumps(ledger["detail"], ensure_ascii=False)[:1500])
             result["switch"] = {
                 "path": str(enabled_path),
                 "disable_action": "not_needed",
@@ -608,6 +661,7 @@ def main(argv: list[str] | None = None) -> int:
             return _emit(result, 0)
 
         # --- immediately disable the switch ----------------------------------
+        _check_chain(root, enabled_path, "switch")
         disable_action = "absent"
         if enabled_path.exists() or _is_link(enabled_path):
             if _is_link(enabled_path) or not enabled_path.is_file():
@@ -636,7 +690,7 @@ def main(argv: list[str] | None = None) -> int:
                 if rb_sw.get("enabled") is not False:
                     raise Stop(EXIT_VERIFY, "FAILED", "switch_disable_readback_failed", str(enabled_path))
                 disable_action = "disabled"
-                _log_step(steps_path, "disable-switch", "done", enabled=False)
+                _log_step(root, steps_path, "disable-switch", "done", enabled=False)
         result["switch"] = {
             "path": str(enabled_path),
             "disable_action": disable_action,
@@ -647,31 +701,26 @@ def main(argv: list[str] | None = None) -> int:
 
         # --- runtime third-party drift stops here (switch already disabled) ---
         if state == "conflict":
-            _log_step(steps_path, "rollback-conflict", "conflict",
+            _log_step(root, steps_path, "rollback-conflict", "conflict",
                       reason="runtime_external_change_conflict", detail=conflict_rel, switch_disabled=disable_action)
             raise Stop(EXIT_CONFLICT, "CONFLICT", "runtime_external_change_conflict", conflict_rel)
 
-        # --- ledger hold (inspected before the no-op shortcut above) ----------
-        if ledger["status"] == "hold":
-            _log_step(steps_path, "rollback-hold", "hold", reason=ledger["reason"],
-                      ledger=ledger["detail"], switch_disabled=disable_action)
-            raise Stop(EXIT_HOLD, "HOLD", ledger["reason"], json.dumps(ledger["detail"], ensure_ascii=False)[:1500])
-
-        _log_step(steps_path, "rollback-start", "start", runtime_state_before=state,
+        _log_step(root, steps_path, "rollback-start", "start", runtime_state_before=state,
                   runtime_files_before=len(current), switch_restore_needed=not switch_current_ok,
                   ledger_status=ledger["status"])
 
         # --- restore runtime, then the switch ---------------------------------
-        runtime_action = _restore_runtime(runtime_dir, old_files, new_files)
+        runtime_action = _restore_runtime(root, runtime_dir, old_files, new_files)
         after, _after_exists = _scan_runtime(runtime_dir)
         old_sha = {rel: _sha256_bytes(data) for rel, data in old_files.items()}
         if after != old_sha:
             raise Stop(EXIT_VERIFY, "FAILED", "runtime_restore_readback_mismatch",
                        f"missing={sorted(set(old_sha) - set(after))} extra={sorted(set(after) - set(old_sha))}")
         result["runtime"].update(restore_action=runtime_action, file_count_after=len(after))
-        _log_step(steps_path, "restore-runtime", "done", action=runtime_action, files=len(after),
+        _log_step(root, steps_path, "restore-runtime", "done", action=runtime_action, files=len(after),
                   old_existed=backup["existed"])
 
+        _check_chain(root, enabled_path, "switch")
         if switch_target is not None:
             if enabled_path.is_file() and not _is_link(enabled_path) and enabled_path.read_bytes() == switch_target:
                 switch_action = "already_original"
@@ -688,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
             if enabled_path.exists() or _is_link(enabled_path):
                 raise Stop(EXIT_VERIFY, "FAILED", "switch_remove_readback_failed", str(enabled_path))
             switch_action = "removed_original_absent"
-        _log_step(steps_path, "restore-switch", "done", action=switch_action, previous_existed=prev.get("existed"))
+        _log_step(root, steps_path, "restore-switch", "done", action=switch_action, previous_existed=prev.get("existed"))
 
         enabled_after = None
         if enabled_path.exists() and not _is_link(enabled_path):
@@ -700,7 +749,7 @@ def main(argv: list[str] | None = None) -> int:
             raise Stop(EXIT_VERIFY, "FAILED", "switch_still_present_after_rollback", str(enabled_path))
 
         result["preserved"] = _preserved(root, state_dir, rb_dir, db_path, manifest_path, runtime_backup_json)
-        _log_step(steps_path, "rollback-complete", "done", runtime_action=runtime_action,
+        _log_step(root, steps_path, "rollback-complete", "done", runtime_action=runtime_action,
                   switch_action=switch_action, ledger_status=ledger["status"])
         result["noop"] = False
         result.update(status="OK", code=0, reason="OK", detail="")
@@ -710,18 +759,18 @@ def main(argv: list[str] | None = None) -> int:
         code = exc.code
         if may_log and exc.status in ("CONFLICT", "HOLD", "FAILED") and steps_path is not None and steps_path.parent.is_dir():
             try:
-                _log_step(steps_path, "rollback-stop", exc.status.lower(), code=exc.code,
+                _log_step(root, steps_path, "rollback-stop", exc.status.lower(), code=exc.code,
                           reason=exc.reason, detail=exc.detail[:500])
-            except OSError:
+            except (OSError, Stop):
                 pass
     except Exception as exc:  # noqa: BLE001
         result.update(status="FAILED", code=EXIT_VERIFY, reason="unexpected_error", detail=f"{type(exc).__name__}: {exc}")
         code = EXIT_VERIFY
         if may_log and steps_path is not None and steps_path.parent.is_dir():
             try:
-                _log_step(steps_path, "rollback-stop", "failed", code=code,
+                _log_step(root, steps_path, "rollback-stop", "failed", code=code,
                           reason="unexpected_error", detail=str(exc)[:500])
-            except OSError:
+            except (OSError, Stop):
                 pass
     finally:
         if lock_acquired and lock_path is not None:

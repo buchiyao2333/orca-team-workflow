@@ -130,6 +130,34 @@ def _is_link(path: Path) -> bool:
     return False
 
 
+def _check_chain(root: Path, target: Path, label: str) -> None:
+    """Reject any symlink/junction between ``root`` and ``target``.
+
+    Shared by preflight and shadow: every component is inspected (never only
+    the leaf) and the resolved target must stay strictly inside the resolved
+    root, so <root>/state cannot redirect a write outside the root.
+    """
+    root_resolved = Path(root).resolve()
+    if _is_link(Path(root)) or _is_link(root_resolved):
+        raise CheckFailure(21, f"{label}_root_is_link", str(root))
+    try:
+        rel_parts = Path(target).relative_to(root_resolved).parts
+    except ValueError:
+        raise CheckFailure(21, f"{label}_path_escape", str(target))
+    current = root_resolved
+    for part in rel_parts:
+        current = current / part
+        if _is_link(current):
+            raise CheckFailure(21, f"{label}_path_component_is_link", str(current))
+    try:
+        resolved = Path(target).resolve()
+        inside = resolved == root_resolved or resolved.is_relative_to(root_resolved)
+    except (OSError, ValueError) as exc:
+        raise CheckFailure(21, f"{label}_path_unresolvable", f"{type(exc).__name__}: {exc}") from exc
+    if not inside:
+        raise CheckFailure(21, f"{label}_path_escape", str(target))
+
+
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -180,6 +208,7 @@ def _check_paths(layout: Layout) -> dict:
         raise CheckFailure(20, "root_missing", str(layout.root))
     if not RUNTIME_DIR.is_dir():
         raise CheckFailure(20, "runtime_missing", str(RUNTIME_DIR))
+    _check_chain(layout.root, layout.state_dir, "state_dir")
     if _is_link(layout.state_dir):
         raise CheckFailure(21, "state_dir_is_link", str(layout.state_dir))
     if not layout.state_dir.is_dir():
@@ -737,6 +766,12 @@ def run_shadow(root, input_path: str | None) -> tuple[dict, int]:
         return result, 10
 
     try:
+        # N1: record the real bundle digest (fail closed when it is invalid).
+        bundle = _check_bundle()
+        result["bundle_sha256"] = bundle["bundle_sha256"]
+        # B3: reject intermediate symlink/junction components before any mkdir.
+        _check_chain(layout.root, layout.state_dir, "state_dir")
+        _check_chain(layout.root, layout.shadow_dir, "shadow_dir")
         advice = _build_shadow_advice(sanitized["x"])
         input_canonical = json.dumps(sanitized, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
         now = _dt.datetime.now().astimezone()
@@ -766,9 +801,13 @@ def run_shadow(root, input_path: str | None) -> tuple[dict, int]:
         if _is_link(layout.shadow_dir):
             raise OSError("shadow dir is a link")
         layout.shadow_dir.mkdir(parents=True, exist_ok=True)
+        # Re-check after mkdir and again before the append: a state junction
+        # swapped in at any point must never redirect the log outside the root.
+        _check_chain(layout.root, layout.shadow_dir, "shadow_dir")
         if _is_link(layout.shadow_dir) or not layout.shadow_dir.is_dir():
             raise OSError("shadow dir invalid")
         target = layout.shadow_dir / (now.strftime("%Y-%m-%d") + ".jsonl")
+        _check_chain(layout.root, target, "shadow_log")
         if _is_link(target):
             raise OSError("shadow log is a link")
         data = line.encode("utf-8")
@@ -782,6 +821,10 @@ def run_shadow(root, input_path: str | None) -> tuple[dict, int]:
             raise OSError("shadow append readback mismatch")
         if _sha256_bytes(tail[-len(data):]) != _sha256_bytes(data):
             raise OSError("shadow append digest mismatch")
+    except CheckFailure as exc:
+        result["checks"].append({"name": "shadow_paths", "ok": False, "reason": exc.reason, "detail": exc.detail})
+        result.update(status="HOLD", code=exc.code, reason=exc.reason)
+        return result, exc.code
     except Exception as exc:  # noqa: BLE001
         result["checks"].append({"name": "shadow_write", "ok": False, "reason": "shadow_write_failed", "detail": f"{type(exc).__name__}: {exc}"})
         result.update(status="HOLD", code=26, reason="shadow_write_failed")

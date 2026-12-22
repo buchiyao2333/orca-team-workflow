@@ -34,7 +34,7 @@ real gateway and no production action.
 
 | Path (relative to the runtime root) | Meaning |
 | --- | --- |
-| `tools/orca_gate_v1/` | Runtime package (`gate/`, `contracts/`, `DAY1.md`, `day1.py`, `bundle.json`); read-only version directory, kept on rollback |
+| `tools/orca_gate_v1/` | Runtime package (`gate/`, `contracts/`, `DAY1.md`, `day1.py`, `bundle.json`); read-only version directory. Rollback restores the pre-install state (a fresh install's rollback removes the new runtime) and keeps the ledger, shadow logs and rollback material |
 | `state/orca_gate_v1/enabled.json` | Bypass switch; missing, `enabled=false`, version mismatch or maintenance all disable it |
 | `state/orca_gate_v1/maintenance.lock` | Exclusive install/rollback lock; present means HOLD |
 | `state/orca_gate_v1/gate.sqlite3` | The single trial ledger (sealed and kept; never deleted, never backfilled) |
@@ -93,11 +93,13 @@ python -B extras/orca_gate_v1/control/rollback.py --root <runtime-root> --source
 ```
 
 Rollback semantics: take the exclusive maintenance lock -> verify the root,
-manifest, old-runtime backup and switch backup -> if the ledger has `UNKNOWN` /
-`IN_FLIGHT` actions or open occupancy, keep the occupancy and evidence, kill no
-process, clear nothing, release no quota and stop with exit 4 -> if the runtime
-has a third-party change that is neither old nor new, stay disabled and report a
-conflict without overwriting (exit 3) -> immediately disable the switch ->
+manifest, old-runtime backup and switch backup -> if the ledger has any
+non-terminal action (`PREPARED` / `IN_FLIGHT` / `UNKNOWN`), any open reservation
+or any slot still held by a non-terminal action, keep the occupancy and
+evidence, kill no process, clear nothing, release no quota and stop with exit 4
+-> if the runtime has a third-party change that is neither old nor new, stay
+disabled and report a conflict without overwriting (exit 3) -> immediately
+disable the switch ->
 atomically restore the old runtime file by file, delete files the new release
 added, and restore the old switch bytes (or delete it if it did not exist) ->
 keep `gate.sqlite3`, shadow logs and rollback material; do not delete logs or

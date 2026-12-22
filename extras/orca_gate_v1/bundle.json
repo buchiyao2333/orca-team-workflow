@@ -18,8 +18,8 @@
   "files": [
     {
       "path": "DAY1.md",
-      "bytes": 8528,
-      "sha256": "24bd88dc48b0d74991d75e73ac9a047868acf19097a73d0cd8c6267f2c7b5f54"
+      "bytes": 8743,
+      "sha256": "519b815a8e2b6651c0389b99b87e8fa25cd75c8d371aae19ac8c1e91b21ac33c"
     },
     {
       "path": "contracts/cli.schema.json",
@@ -53,8 +53,8 @@
     },
     {
       "path": "day1.py",
-      "bytes": 35345,
-      "sha256": "62ed9e2aff37ff7bc52d527a054fc712185906905be3cabe192ba273dd27ee81"
+      "bytes": 37580,
+      "sha256": "fa3c7a15a825e36b82fc5885e150057f5dc565114bc221065fbc24ae42cc2faa"
     },
     {
       "path": "gate/__init__.py",
