@@ -1,0 +1,17 @@
+{
+  "guarantee": "PATH_ONLY",
+  "production_enabled": false,
+  "supported_subset": [
+    "cumulative_scope",
+    "merge_tree_projection",
+    "local_sql_transactions",
+    "request_deduplication"
+  ],
+  "unsupported": [
+    "production_dispatch",
+    "external_effects",
+    "evidence_acceptance",
+    "automatic_close"
+  ],
+  "contract_note": "Schemas and DDL are reference structures; only demo.py and its tests are executable examples. Public fields use work_id, subwork_id and evidence_id."
+}

@@ -5,7 +5,7 @@ import stat
 
 ROOT = Path(__file__).resolve().parents[1]
 ROLES = ("pm", "architect", "developer", "tester", "reviewer")
-MANUALS = ("quickstart", "rules", "orca", "approvals", "compute", "github", "doctor")
+MANUALS = ("quickstart", "rules", "orca", "approvals", "compute", "github", "doctor", "orca-gate")
 ENTRIES = ("AGENTS.md", "CLAUDE.md", ".agent/rules/orca-team-workflow.md")
 TEMPLATES = (
     "README.md", "README.en.md", "LICENSE", *ENTRIES,
@@ -18,6 +18,17 @@ TEMPLATES = (
     "scripts/doctor.py", "scripts/offline_demo.py",
     "examples/github/scenario.json", "examples/github/fixtures/offline.json",
     "tests/test_workflow.py", "tests/test_compute_edges.py",
+    "extras/orca_gate_v1/gate/__init__.py",
+    "extras/orca_gate_v1/gate/types.py",
+    "extras/orca_gate_v1/gate/scope.py",
+    "extras/orca_gate_v1/gate/store.py",
+    "extras/orca_gate_v1/gate/schema.sql",
+    "extras/orca_gate_v1/contracts/cli.schema.json",
+    "extras/orca_gate_v1/contracts/manifest.schema.json",
+    "extras/orca_gate_v1/contracts/evidence.schema.json",
+    "extras/orca_gate_v1/contracts/policy.example.json",
+    "extras/orca_gate_v1/demo.py",
+    "extras/orca_gate_v1/test_demo.py",
 )
 
 def validate_parts(parts):

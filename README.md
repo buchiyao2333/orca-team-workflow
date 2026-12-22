@@ -247,6 +247,7 @@ python scripts/offline_demo.py compute --first local_bridge --scenario missing
 | [审批与回收](docs/approvals.md) | 审批关卡、回收提醒条件与还原流程 |
 | [免费池](docs/compute.md) | 七入口路由、异常暂停规则与脱敏诊断建议 |
 | [GitHub 协作](docs/github.md) | 分支隔离、CI 拦截、独立复验与回退发布流程 |
+| [离线门禁](docs/orca-gate.md) | 范围、事务与[内存示例](extras/orca_gate_v1/demo.py)，生产持续禁用 |
 | [体检](docs/doctor.md) | `doctor.py` 检查项、模型覆盖格式与排错指南 |
 
 说明：仓库里的三个规则入口文件 `AGENTS.md`、`CLAUDE.md` 和 `.agent/rules/orca-team-workflow.md` 目前只完成了静态核对，不代表各客户端已经实际加载它们。需要恢复工作时，请回到原工作区并核对对应入口文件。

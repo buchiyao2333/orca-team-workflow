@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "orca-gate v1 input or output",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/input"
+    },
+    {
+      "$ref": "#/$defs/output"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "init-env": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "init-env"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "enum": [
+            "inspect",
+            "create"
+          ]
+        },
+        "approval_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "mode",
+        "approval_id"
+      ],
+      "additionalProperties": false
+    },
+    "dispatch": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "dispatch"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "work_key": {
+          "$ref": "#/$defs/sha"
+        },
+        "scope_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "expected_rev": {
+          "$ref": "#/$defs/uint"
+        },
+        "approval_id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "launch",
+            "execute",
+            "protected_write",
+            "compensate"
+          ]
+        },
+        "logical_slot": {
+          "$ref": "#/$defs/id"
+        },
+        "operation_sha": {
+          "$ref": "#/$defs/sha"
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "work_key",
+        "scope_sha",
+        "expected_rev",
+        "approval_id",
+        "kind",
+        "logical_slot",
+        "operation_sha"
+      ],
+      "additionalProperties": false
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "verify"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "submit",
+            "run-test",
+            "inspect"
+          ]
+        },
+        "dispatch": {
+          "$ref": "#/$defs/id"
+        },
+        "evidence_sha": {
+          "$ref": "#/$defs/sha"
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "mode",
+        "dispatch",
+        "evidence_sha"
+      ],
+      "additionalProperties": false
+    },
+    "accept": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "accept"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "check",
+            "close"
+          ]
+        },
+        "scope_id": {
+          "$ref": "#/$defs/id"
+        },
+        "expected_rev": {
+          "$ref": "#/$defs/uint"
+        },
+        "approval_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content_sha": {
+          "$ref": "#/$defs/sha"
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "mode",
+        "scope_id",
+        "expected_rev",
+        "approval_id",
+        "content_sha"
+      ],
+      "additionalProperties": false
+    },
+    "reconcile": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "reconcile"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "enum": [
+            "status",
+            "lookup"
+          ]
+        },
+        "action_id": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "mode",
+        "action_id"
+      ],
+      "additionalProperties": false
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "const": "report"
+        },
+        "request_id": {
+          "$ref": "#/$defs/id"
+        },
+        "project_id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "scope",
+            "action",
+            "audit"
+          ]
+        },
+        "subject_id": {
+          "$ref": "#/$defs/id"
+        },
+        "after_seq": {
+          "$ref": "#/$defs/uint"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "project_id",
+        "kind",
+        "subject_id",
+        "after_seq",
+        "limit"
+      ],
+      "additionalProperties": false
+    },
+    "input": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/init-env"
+        },
+        {
+          "$ref": "#/$defs/dispatch"
+        },
+        {
+          "$ref": "#/$defs/verify"
+        },
+        {
+          "$ref": "#/$defs/accept"
+        },
+        {
+          "$ref": "#/$defs/reconcile"
+        },
+        {
+          "$ref": "#/$defs/report"
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/v1"
+        },
+        "command": {
+          "anyOf": [
+            {
+              "enum": [
+                "init-env",
+                "dispatch",
+                "verify",
+                "accept",
+                "reconcile",
+                "report"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "enum": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            10,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26
+          ]
+        },
+        "status": {
+          "enum": [
+            "OK",
+            "READY",
+            "CLOSED",
+            "HOLD",
+            "UNKNOWN",
+            "BLOCK",
+            "ERROR"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        },
+        "guarantee": {
+          "const": "PATH_ONLY"
+        },
+        "raw_exit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "as_of_seq": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "PREPARED",
+                "IN_FLIGHT",
+                "UNKNOWN",
+                "CONFIRMED",
+                "REJECTED_NO_EFFECT"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_sha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "env_sha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "artifact_sha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "missing": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "required": [
+        "schema",
+        "command",
+        "request_id",
+        "code",
+        "status",
+        "reason",
+        "guarantee",
+        "raw_exit",
+        "as_of_seq",
+        "action_id",
+        "state",
+        "scope_sha",
+        "env_sha",
+        "artifact_sha",
+        "next_cursor",
+        "missing"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

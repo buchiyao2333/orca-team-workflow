@@ -1,0 +1,535 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/freeze"
+    },
+    {
+      "$ref": "#/$defs/operation"
+    },
+    {
+      "$ref": "#/$defs/suite"
+    },
+    {
+      "$ref": "#/$defs/evidence"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "repo_id": {
+          "$ref": "#/$defs/id"
+        },
+        "target_id": {
+          "$ref": "#/$defs/id"
+        },
+        "generation": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "repo_id",
+        "target_id",
+        "generation"
+      ],
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "bytes": {
+          "$ref": "#/$defs/uint"
+        },
+        "kind": {
+          "enum": [
+            "regular",
+            "symlink",
+            "submodule"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/uint"
+        }
+      },
+      "required": [
+        "path",
+        "sha",
+        "bytes",
+        "kind",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "action_bound": {
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "$ref": "#/$defs/id"
+        },
+        "unit": {
+          "$ref": "#/$defs/id"
+        },
+        "period": {
+          "$ref": "#/$defs/id"
+        },
+        "ceiling": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000000
+        }
+      },
+      "required": [
+        "bucket",
+        "unit",
+        "period",
+        "ceiling"
+      ],
+      "additionalProperties": false
+    },
+    "test_case": {
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "shard": {
+          "$ref": "#/$defs/id"
+        },
+        "oracles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "maxItems": 64,
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "case_id",
+        "shard",
+        "oracles"
+      ],
+      "additionalProperties": false
+    },
+    "mutation": {
+      "type": "object",
+      "properties": {
+        "mutation_id": {
+          "$ref": "#/$defs/id"
+        },
+        "mutation_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "case_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "oracle": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "required": [
+        "mutation_id",
+        "mutation_sha",
+        "case_id",
+        "oracle"
+      ],
+      "additionalProperties": false
+    },
+    "freeze": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/manifest/v1"
+        },
+        "form": {
+          "enum": [
+            "git-clean",
+            "files"
+          ]
+        },
+        "source_version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file"
+          },
+          "maxItems": 20000,
+          "uniqueItems": true
+        },
+        "dependency_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "fixture_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "env_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "scope_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "policy_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "effective_args_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "runner_sha": {
+          "$ref": "#/$defs/sha"
+        }
+      },
+      "required": [
+        "schema",
+        "form",
+        "source_version",
+        "files",
+        "dependency_sha",
+        "fixture_sha",
+        "env_sha",
+        "scope_sha",
+        "policy_sha",
+        "effective_args_sha",
+        "runner_sha"
+      ],
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/operation/v1"
+        },
+        "principal": {
+          "$ref": "#/$defs/id"
+        },
+        "audience": {
+          "$ref": "#/$defs/id"
+        },
+        "k": {
+          "$ref": "#/$defs/sha"
+        },
+        "native_sid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "native_dispatch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "launch",
+            "execute",
+            "protected_write",
+            "compensate"
+          ]
+        },
+        "operation": {
+          "$ref": "#/$defs/id"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "maxItems": 64,
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "args_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "candidate_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "scope_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "policy_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "approval_id": {
+          "$ref": "#/$defs/id"
+        },
+        "nonce": {
+          "$ref": "#/$defs/id"
+        },
+        "expires_ms": {
+          "$ref": "#/$defs/uint"
+        },
+        "logical_slot": {
+          "$ref": "#/$defs/id"
+        },
+        "bounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/action_bound"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "snapshot_sha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "defect_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compensates": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "principal",
+        "audience",
+        "k",
+        "native_sid",
+        "native_dispatch",
+        "kind",
+        "operation",
+        "targets",
+        "args_sha",
+        "candidate_sha",
+        "scope_sha",
+        "policy_sha",
+        "approval_id",
+        "nonce",
+        "expires_ms",
+        "logical_slot",
+        "bounds",
+        "resources",
+        "snapshot_sha",
+        "defect_id",
+        "compensates"
+      ],
+      "additionalProperties": false
+    },
+    "suite": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/suite/v1"
+        },
+        "V": {
+          "$ref": "#/$defs/sha"
+        },
+        "env_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "policy_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "runner_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "fixture_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "mode": {
+          "enum": [
+            "code",
+            "docs"
+          ]
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/test_case"
+          },
+          "maxItems": 20000,
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "mutants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mutation"
+          },
+          "maxItems": 20000,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema",
+        "V",
+        "env_sha",
+        "policy_sha",
+        "runner_sha",
+        "fixture_sha",
+        "mode",
+        "cases",
+        "mutants"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": "orca-gate/evidence/v1"
+        },
+        "evidence_id": {
+          "$ref": "#/$defs/id"
+        },
+        "dispatch": {
+          "$ref": "#/$defs/id"
+        },
+        "native_task": {
+          "$ref": "#/$defs/id"
+        },
+        "sid": {
+          "$ref": "#/$defs/id"
+        },
+        "input_v": {
+          "$ref": "#/$defs/sha"
+        },
+        "work_rev": {
+          "$ref": "#/$defs/uint"
+        },
+        "V": {
+          "$ref": "#/$defs/sha"
+        },
+        "env_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "policy_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "scope_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "suite_sha": {
+          "$ref": "#/$defs/sha"
+        },
+        "started_ms": {
+          "$ref": "#/$defs/uint"
+        },
+        "finished_ms": {
+          "$ref": "#/$defs/uint"
+        },
+        "blind": {
+          "type": "boolean"
+        },
+        "verdict": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "HOLD",
+            "NA"
+          ]
+        },
+        "raw_exit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "events_sha": {
+          "$ref": "#/$defs/sha"
+        }
+      },
+      "required": [
+        "schema",
+        "evidence_id",
+        "dispatch",
+        "native_task",
+        "sid",
+        "input_v",
+        "work_rev",
+        "V",
+        "env_sha",
+        "policy_sha",
+        "scope_sha",
+        "suite_sha",
+        "started_ms",
+        "finished_ms",
+        "blind",
+        "verdict",
+        "raw_exit",
+        "events_sha"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
